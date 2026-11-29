@@ -1,0 +1,1837 @@
+import './styles.css';
+import { check } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
+import {
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  createChart,
+} from 'lightweight-charts';
+
+const invoke = window.__TAURI__?.core?.invoke;
+const MAX_BARS = 720;
+const LIVE_TIMEOUT_MS = 60_000;
+const FALLBACK_AI_MODELS = [
+  'mistral-small-2603', 'gpt-5.4-mini', 'gpt-6-luna', 'gpt-oss-120b', 'claude-haiku-5-5', 'gemma4-31b',
+  'qwen3.5-omni-plus', 'qwen3.5-plus', 'qwen3.6-plus', 'qwen3.7-max', 'qwen3.7-plus',
+  'qwen3.8-max', 'qwen3.8-omni-flash', 'qwen4-max',
+];
+
+const markets = [
+  { symbol: 'BTCUSDT', name: 'Bitcoin', icon: '₿', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'ETHUSDT', name: 'Ethereum', icon: 'Ξ', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'SOLUSDT', name: 'Solana', icon: 'So', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'XRPUSDT', name: 'XRP', icon: 'X', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'BNBUSDT', name: 'BNB', icon: 'B', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'DOGEUSDT', name: 'Dogecoin', icon: 'Ð', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'ADAUSDT', name: 'Cardano', icon: 'A', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'AVAXUSDT', name: 'Avalanche', icon: 'Av', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'LINKUSDT', name: 'Chainlink', icon: 'L', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'TONUSDT', name: 'Toncoin', icon: 'T', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
+  { symbol: 'XAUUSD', name: 'Altın · spot ons', icon: 'Au', group: 'metals', sources: ['tv'], quote: 'USD', category: 'Spot', tvSymbol: 'FX_IDC:XAUUSD', chartSymbol: 'XAUTUSDT' },
+  { symbol: 'XAUUSDT', name: 'Altın · Bybit perp', icon: 'Au', group: 'metals', sources: ['bybit'], quote: 'USDT', category: 'Maden' },
+  { symbol: 'XAGUSDT', name: 'Gümüş · ons', icon: 'Ag', group: 'metals', sources: ['bybit'], quote: 'USDT', category: 'Maden' },
+  { symbol: '^NDX', name: 'Nasdaq 100 · US100', icon: 'N100', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
+  { symbol: '^GSPC', name: 'S&P 500 · US500', icon: 'SPX', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
+  { symbol: '^DJI', name: 'Dow Jones · US30', icon: 'DJ30', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
+  { symbol: '^IXIC', name: 'Nasdaq Composite', icon: 'IXIC', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
+  { symbol: '^RUT', name: 'Russell 2000', icon: 'RUT', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
+  { symbol: '^FTSE', name: 'FTSE 100 · UK100', icon: 'UK100', group: 'indices', sources: ['yahoo'], quote: 'GBP', calendar: 'uk' },
+  { symbol: '^GDAXI', name: 'DAX 40 · GER40', icon: 'DAX', group: 'indices', sources: ['yahoo'], quote: 'EUR', calendar: 'de' },
+  { symbol: '^N225', name: 'Nikkei 225 · JP225', icon: 'JP225', group: 'indices', sources: ['yahoo'], quote: 'JPY', calendar: 'jp' },
+  { symbol: '^HSI', name: 'Hang Seng · HK50', icon: 'HK50', group: 'indices', sources: ['yahoo'], quote: 'HKD', calendar: 'hk' },
+  { symbol: 'THYAO.IS', name: 'Türk Hava Yolları', icon: 'TH', group: 'bist', sources: ['yahoo'], quote: 'TRY', category: 'BIST', calendar: 'bist' },
+  { symbol: 'ASELS.IS', name: 'Aselsan', icon: 'AS', group: 'bist', sources: ['yahoo'], quote: 'TRY', category: 'BIST', calendar: 'bist' },
+  { symbol: 'GARAN.IS', name: 'Garanti BBVA', icon: 'GB', group: 'bist', sources: ['yahoo'], quote: 'TRY', category: 'BIST', calendar: 'bist' },
+  { symbol: 'BIMAS.IS', name: 'BİM Mağazalar', icon: 'BM', group: 'bist', sources: ['yahoo'], quote: 'TRY', category: 'BIST', calendar: 'bist' },
+  { symbol: 'TUPRS.IS', name: 'Tüpraş', icon: 'TP', group: 'bist', sources: ['yahoo'], quote: 'TRY', category: 'BIST', calendar: 'bist' },
+];
+
+const intervals = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'];
+const intervalLabels = { '1m': '1 dk', '3m': '3 dk', '5m': '5 dk', '15m': '15 dk', '30m': '30 dk', '1h': '1 sa', '4h': '4 sa', '1d': '1 gün' };
+const groupNames = { crypto: 'Kripto', metals: 'Madenler', indices: 'Endeksler · gecikmeli', bist: 'BIST · gecikmeli' };
+const sourceNames = { bybit: 'Bybit · lineer', binance: 'Binance · spot', yahoo: 'Yahoo Finance · gecikmeli', tv: 'TradingView · spot' };
+
+const pricePrecision = {
+  BTCUSDT: 2, ETHUSDT: 2, BNBUSDT: 2, SOLUSDT: 4, XRPUSDT: 4,
+  ADAUSDT: 4, DOGEUSDT: 5, AVAXUSDT: 2, LINKUSDT: 2, TONUSDT: 2,
+  XAUUSD: 3, XAUUSDT: 2, XAGUSDT: 3,
+};
+
+function getPrecision(symbol) {
+  return pricePrecision[symbol] ?? (symbol.endsWith('USDT') || symbol.endsWith('USDC') || symbol.endsWith('FDUSD') ? 4 : 2);
+}
+
+const marketAliases = {
+  US100: '^NDX', NAS100: '^NDX', NASDAQ100: '^NDX',
+  US500: '^GSPC', SP500: '^GSPC', SPX500: '^GSPC', SPX: '^GSPC',
+  US30: '^DJI', DJ30: '^DJI', DOW30: '^DJI',
+  NASDAQ: '^IXIC', RUSSELL2000: '^RUT',
+  UK100: '^FTSE', FTSE100: '^FTSE', GER40: '^GDAXI', DAX40: '^GDAXI',
+  JP225: '^N225', NIKKEI225: '^N225', HK50: '^HSI', HANGSENG: '^HSI',
+};
+
+const state = {
+  symbol: 'XAUUSD',
+  source: 'tv',
+  interval: '1m',
+  group: 'all',
+  method: 'technical',
+  horizon: 'intraday',
+  candles: [],
+  live: false,
+  currentBar: null,
+  requestId: 0,
+  reconnectTimer: null,
+  heartbeatTimer: null,
+  staleTimer: null,
+  yahooRefreshTimer: null,
+  marketOpen: null,
+  socket: null,
+  socketEndpointIndex: 0,
+  retryCount: 0,
+  lastTradePrice: null,
+  aiReady: false,
+  aiKeyStored: false,
+  aiModels: [],
+  aiBusy: false,
+  pendingUpdate: null,
+  lastAnalysis: null,
+  prices: new Map(),
+  spotQuote: null,
+  spotQuoteTimer: null,
+  socketSymbol: null,
+  liveTimeoutMs: LIVE_TIMEOUT_MS,
+  yahooRefreshMs: 60_000,
+  preferredCryptoSource: 'bybit',
+  theme: 'dark',
+};
+
+const ui = {
+  list: document.querySelector('#market-list'),
+  search: document.querySelector('#instrument-search'),
+  status: document.querySelector('#market-status'),
+  statusText: document.querySelector('#market-status-text'),
+  session: document.querySelector('#market-session'),
+  symbol: document.querySelector('#instrument-symbol'),
+  name: document.querySelector('#instrument-name'),
+  icon: document.querySelector('#instrument-icon'),
+  tag: document.querySelector('#instrument-tag'),
+  category: document.querySelector('#market-category-label'),
+  price: document.querySelector('#last-price'),
+  quoteUnit: document.querySelector('#quote-unit'),
+  change: document.querySelector('#price-change'),
+  source: document.querySelector('#source-select'),
+  sourceWrap: document.querySelector('.source-select-wrap'),
+  sourceLabel: document.querySelector('#source-label'),
+  update: document.querySelector('#last-update'),
+  empty: document.querySelector('#chart-empty'),
+  chartFootnote: document.querySelector('#chart-footnote'),
+  candleState: document.querySelector('#candle-state'),
+  chartPriceMeta: document.querySelector('#chart-price-meta'),
+  rsi: document.querySelector('#rsi-value'),
+  rsiState: document.querySelector('#rsi-state'),
+  macd: document.querySelector('#macd-value'),
+  macdState: document.querySelector('#macd-state'),
+  ema: document.querySelector('#ema-value'),
+  emaState: document.querySelector('#ema-state'),
+  vwap: document.querySelector('#vwap-value'),
+  vwapState: document.querySelector('#vwap-state'),
+  volumeRatio: document.querySelector('#volume-ratio'),
+  volumeState: document.querySelector('#volume-state'),
+  scoreNumber: document.querySelector('#score-number'),
+  scoreDirection: document.querySelector('#score-direction'),
+  scoreFill: document.querySelector('#score-meter-fill'),
+  scoreExplanation: document.querySelector('#score-explanation'),
+  confluences: document.querySelector('#confluence-list'),
+  horizon: document.querySelector('#horizon-select'),
+  model: document.querySelector('#ai-model'),
+  runAi: document.querySelector('#run-ai'),
+  aiResponse: document.querySelector('#ai-response'),
+  settings: document.querySelector('#settings-dialog'),
+  apiKey: document.querySelector('#api-key'),
+  keyState: document.querySelector('#key-state'),
+  settingsState: document.querySelector('#settings-state'),
+  updateButton: document.querySelector('#check-updates'),
+  testAi: document.querySelector('#test-ai-connection'),
+  updateDialog: document.querySelector('#update-dialog'),
+  updateMessage: document.querySelector('#update-message'),
+  updateVersion: document.querySelector('#update-version'),
+  updateNotes: document.querySelector('#update-notes'),
+  installUpdate: document.querySelector('#install-update'),
+};
+
+const chart = createChart(document.querySelector('#price-chart'), {
+  autoSize: true,
+  layout: {
+    background: { type: ColorType.Solid, color: '#151d21' },
+    textColor: '#82908a',
+    fontFamily: 'Segoe UI Variable Text, Segoe UI, sans-serif',
+    fontSize: 10,
+    attributionLogo: true,
+  },
+  grid: {
+    vertLines: { color: '#202a2e', style: 0 },
+    horzLines: { color: '#202a2e', style: 0 },
+  },
+  crosshair: {
+    mode: CrosshairMode.Magnet,
+    vertLine: { color: '#52615b', width: 1, style: 2, labelBackgroundColor: '#35453f' },
+    horzLine: { color: '#52615b', width: 1, style: 2, labelBackgroundColor: '#35453f' },
+  },
+  rightPriceScale: { borderColor: '#2a353a', scaleMargins: { top: .08, bottom: .2 } },
+  timeScale: { borderColor: '#2a353a', timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8 },
+  localization: { locale: 'tr-TR' },
+});
+
+const candleSeries = chart.addSeries(CandlestickSeries, {
+  upColor: '#35b58a', downColor: '#db7169', borderVisible: false,
+  wickUpColor: '#35b58a', wickDownColor: '#db7169',
+  priceLineColor: '#a3b3aa', lastValueVisible: true,
+});
+const volumeSeries = chart.addSeries(HistogramSeries, {
+  priceScaleId: 'volume',
+  priceFormat: { type: 'volume' },
+  lastValueVisible: false,
+  priceLineVisible: false,
+});
+chart.priceScale('volume').applyOptions({ scaleMargins: { top: .84, bottom: 0 }, visible: false, borderVisible: false });
+const emaFastSeries = chart.addSeries(LineSeries, { color: '#d4ae69', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+const emaSlowSeries = chart.addSeries(LineSeries, { color: '#8d9dba', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+
+function selectedMarket() {
+  return markets.find((item) => item.symbol === state.symbol);
+}
+
+function fmt(value, digits = 2) {
+  if (!Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+}
+
+function fmtCompact(value) {
+  if (!Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+}
+
+function escapeSymbol(value) {
+  return String(value).trim().toUpperCase().replace(/[^A-Z0-9.^=-]/g, '');
+}
+
+function setStatus(mode, text) {
+  ui.status.className = `market-status ${mode}`;
+  ui.statusText.textContent = text;
+  const dot = document.querySelector('#footer-dot');
+  dot.className = `footer-dot${mode === 'live' ? ' live' : mode === 'stale' ? ' stale' : ''}`;
+  document.querySelector('#footer-connection').textContent = text;
+  const railDot = document.querySelector('#rail-feed-indicator');
+  railDot.className = `feed-indicator${mode === 'live' ? ' live' : mode === 'stale' ? ' stale' : ''}`;
+  document.querySelector('#rail-feed-title').textContent = text;
+  document.querySelector('#rail-feed-subtitle').textContent = state.live ? sourceNames[state.source] : 'Canlı puan için akış gerekli';
+}
+
+function scheduledMarketOpen(calendar, now = new Date()) {
+  const schedule = {
+    bist: { zone: 'Europe/Istanbul', open: 10 * 60, close: 18 * 60 },
+    us: { zone: 'America/New_York', open: 9 * 60 + 30, close: 16 * 60 },
+    uk: { zone: 'Europe/London', open: 8 * 60, close: 16 * 60 + 30 },
+    de: { zone: 'Europe/Berlin', open: 9 * 60, close: 17 * 60 + 30 },
+  }[calendar];
+  if (calendar === 'jp' || calendar === 'hk') {
+    const zone = calendar === 'jp' ? 'Asia/Tokyo' : 'Asia/Hong_Kong';
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    if (['Sat', 'Sun'].includes(values.weekday)) return false;
+    const minute = Number(values.hour) * 60 + Number(values.minute);
+    const sessions = calendar === 'jp' ? [[540, 690], [750, 930]] : [[570, 720], [780, 960]];
+    return sessions.some(([open, close]) => minute >= open && minute < close);
+  }
+  if (!schedule) return false;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: schedule.zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  if (['Sat', 'Sun'].includes(values.weekday)) return false;
+  const minute = Number(values.hour) * 60 + Number(values.minute);
+  return minute >= schedule.open && minute < schedule.close;
+}
+
+function getCryptoSession(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const hour = Number(values.hour);
+  const minute = Number(values.minute);
+  const totalMinutes = hour * 60 + minute;
+
+  const sessions = [
+    { name: 'Asya', start: 0, end: 8 * 60, color: 'var(--amber)' },
+    { name: 'Avrupa', start: 8 * 60, end: 16 * 60, color: 'var(--green)' },
+    { name: 'ABD', start: 13 * 60, end: 21 * 60, color: 'var(--green)' },
+    { name: 'Asya (sonraki)', start: 21 * 60, end: 24 * 60, color: 'var(--amber)' },
+  ];
+
+  let current = null;
+  let next = null;
+  for (const session of sessions) {
+    if (totalMinutes >= session.start && totalMinutes < session.end) {
+      current = session;
+    } else if (totalMinutes < session.start && !next) {
+      next = session;
+    }
+  }
+  if (!current) current = sessions[0];
+  if (!next) next = sessions[0];
+
+  const nextStartMinutes = next.start;
+  const minutesUntilNext = (nextStartMinutes - totalMinutes + 1440) % 1440;
+  const nextHours = Math.floor(minutesUntilNext / 60);
+  const nextMins = minutesUntilNext % 60;
+
+  return {
+    current: current.name,
+    next: next.name,
+    nextIn: minutesUntilNext > 0 ? `${nextHours}sa ${nextMins}dk` : 'şimdi',
+    isActive: ['Avrupa', 'ABD'].includes(current.name),
+  };
+}
+
+function renderMarketSession(market, reportedOpen = state.marketOpen) {
+  if (!market || !ui.session) return;
+  if (market.tvSymbol) {
+    const open = goldSpotOpen();
+    ui.session.className = `market-session ${open ? 'open' : 'closed'}`;
+    ui.session.lastElementChild.textContent = open ? 'Spot açık' : 'Spot kapalı';
+    ui.session.title = 'Spot altın Pazar 22:00 ile Cuma 21:00 UTC arasında işlem görür.';
+    return;
+  }
+  if (market.group === 'crypto' || market.group === 'metals') {
+    const session = getCryptoSession();
+    ui.session.className = 'market-session open';
+    const activeText = session.isActive ? ' · Yüksek likidite' : ' · Düşük likidite';
+    ui.session.lastElementChild.textContent = `Piyasa açık · ${session.current} seansı${activeText}`;
+    ui.session.title = `Kripto/Emtia 7/24 işlem görür. Şu anki seans: ${session.current}. Sonraki: ${session.next} (${session.nextIn}). UTC bazlı.`;
+    return;
+  }
+  const isOpen = reportedOpen ?? scheduledMarketOpen(market.calendar);
+  ui.session.className = `market-session ${isOpen ? 'open' : 'closed'}`;
+  ui.session.lastElementChild.textContent = isOpen ? 'Piyasa açık' : 'Piyasa kapalı';
+  ui.session.title = reportedOpen == null
+    ? 'Saat aralığına göre tahmini durum; borsa tatilleri canlı takvimden doğrulanmadı.'
+    : `Yahoo Finance seans bilgisi · ${isOpen ? 'açık' : 'kapalı'}`;
+}
+
+function setScoreWaiting(message) {
+  ui.scoreNumber.textContent = '—';
+  ui.scoreDirection.className = 'score-direction waiting';
+  ui.scoreDirection.textContent = message;
+  ui.scoreFill.style.width = '0%';
+  ui.scoreFill.className = '';
+  const delayedMarket = ['bist', 'indices'].includes(selectedMarket()?.group);
+  ui.scoreExplanation.textContent = delayedMarket
+    ? 'Borsa verisi sağlayıcı gecikmelidir; gerçek zamanlı işlem puanı kapalı.'
+    : 'Puan yalnızca bağlı canlı akışta üretilir.';
+  ui.confluences.replaceChildren();
+  const empty = document.createElement('div');
+  empty.className = 'confluence-empty';
+  empty.textContent = delayedMarket ? 'Gecikmeli kaynakta canlı sinyal üretilmiyor.' : 'Canlı mum bekleniyor.';
+  ui.confluences.append(empty);
+  ui.runAi.disabled = true;
+  state.lastAnalysis = null;
+}
+
+function stopSocket() {
+  clearTimeout(state.reconnectTimer);
+  clearInterval(state.heartbeatTimer);
+  clearInterval(state.staleTimer);
+  clearInterval(state.yahooRefreshTimer);
+  clearInterval(state.spotQuoteTimer);
+  state.reconnectTimer = null;
+  state.heartbeatTimer = null;
+  state.staleTimer = null;
+  state.yahooRefreshTimer = null;
+  state.spotQuoteTimer = null;
+  if (state.socket) {
+    state.socket.onopen = null;
+    state.socket.onmessage = null;
+    state.socket.onerror = null;
+    state.socket.onclose = null;
+    try { state.socket.close(); } catch { /* A closed socket needs no work. */ }
+    state.socket = null;
+  }
+}
+
+function clearDisplay() {
+  state.live = false;
+  state.currentBar = null;
+  state.marketOpen = null;
+  state.candles = [];
+  state.lastAnalysis = null;
+  state.lastTradePrice = null;
+  ui.price.textContent = '—';
+  ui.change.textContent = 'Canlı fiyat bekleniyor';
+  ui.change.className = 'price-change flat';
+  renderMarketSession(selectedMarket());
+  ui.update.textContent = 'Canlı fiyat bekleniyor';
+  ui.chartPriceMeta.textContent = 'O —   Y —   D —   K —';
+  ui.rsi.textContent = '—'; ui.rsiState.textContent = 'Akış bekleniyor';
+  ui.macd.textContent = '—'; ui.macdState.textContent = 'Akış bekleniyor';
+  ui.ema.textContent = '—'; ui.emaState.textContent = 'Akış bekleniyor';
+  ui.vwap.textContent = '—'; ui.vwapState.textContent = 'Gün içi';
+  ui.volumeRatio.textContent = '—'; ui.volumeState.textContent = '20 mum ortalaması';
+  candleSeries.setData([]); volumeSeries.setData([]); emaFastSeries.setData([]); emaSlowSeries.setData([]);
+  ui.empty.classList.remove('hidden');
+  setScoreWaiting('Akış bekleniyor');
+}
+
+function renderInstrument(market) {
+  ui.symbol.textContent = market.symbol;
+  ui.name.textContent = market.name;
+  ui.icon.textContent = market.icon;
+  ui.tag.textContent = market.category || (market.group === 'crypto' ? 'Kripto' : market.group === 'metals' ? 'Maden' : market.group === 'indices' ? 'Endeks' : 'BIST');
+  ui.category.textContent = groupNames[market.group] || 'Canlı piyasa';
+  ui.quoteUnit.textContent = market.quote;
+  const isYahoo = market.group === 'bist' || market.group === 'indices';
+  const isSpot = Boolean(market.tvSymbol);
+  ui.sourceWrap.hidden = market.group !== 'crypto';
+  if (isYahoo) {
+    ui.sourceLabel.textContent = 'Yahoo Finance · gecikmeli';
+  } else if (isSpot) {
+    ui.sourceLabel.textContent = `TradingView · ${market.tvSymbol}`;
+  } else if (market.group === 'metals') {
+    ui.sourceLabel.textContent = 'Bybit · lineer emtia';
+  } else {
+    ui.sourceLabel.textContent = sourceNames[state.source];
+  }
+  ui.source.value = state.source === 'binance' ? 'binance' : 'bybit';
+  ui.source.disabled = market.sources.length < 2;
+  ui.horizon.value = state.horizon;
+  document.querySelector('#analysis-window').textContent = `${intervalLabels[state.interval]} mumlar`;
+  document.querySelector('#footer-source').textContent = isYahoo ? 'Yahoo Finance · gecikmeli' : sourceNames[state.source];
+
+  let noteText = '';
+  if (market.group === 'bist') {
+    noteText = 'BIST mumları Yahoo Finance üzerinden gecikmeli alınır; gerçek zamanlı puan ve AI analizi kapalıdır.';
+  } else if (market.group === 'indices') {
+    noteText = 'Endeks mumları Yahoo Finance üzerinden gecikmeli alınır; bu kaynakta canlı sinyal ve AI analizi kapalıdır.';
+  } else if (isSpot) {
+    noteText = 'Fiyat TradingView XAU/USD spot kotasyonudur. Grafik 7/24 işlem gören XAUT/USDT altın tokenıdır; spot kapalıyken aralarında birkaç dolar fark olabilir.';
+  } else if (market.group === 'metals') {
+    noteText = 'Altın ve gümüş fiyatı Bybit lineer emtia sözleşmesidir; spot XAU/USD kotasyonu değildir.';
+  } else {
+    noteText = state.source === 'bybit'
+      ? 'Fiyat Bybit USDT lineer sözleşmesinden gelir; spot kotasyonundan farklı olabilir.'
+      : 'Fiyat Binance Spot akışından gelir; yalnızca seçili sembolün gün içi verisi kullanılır.';
+  }
+  if (market.custom) {
+    noteText += ' (Özel sembol)';
+  }
+  document.querySelector('#market-note').textContent = noteText;
+
+  document.querySelectorAll('[data-interval]').forEach((button) => {
+    button.hidden = isYahoo
+      ? ['3m', '4h'].includes(button.dataset.interval)
+      : button.dataset.interval === '1d';
+    button.classList.toggle('active', button.dataset.interval === state.interval);
+    button.disabled = false;
+  });
+  ui.chartFootnote.textContent = isYahoo ? `Yahoo · gecikmeli · ${intervalLabels[state.interval]}` : `Gün içi · ${intervalLabels[state.interval]}`;
+  renderMarketSession(market);
+  renderMarketList();
+}
+
+function renderMarketList() {
+  const query = ui.search.value.trim().toLocaleLowerCase('tr-TR');
+  ui.list.replaceChildren();
+  const filtered = markets.filter((market) => {
+    const groupMatch = state.group === 'all' || market.group === state.group;
+    const searchMatch = !query || `${market.symbol} ${market.name}`.toLocaleLowerCase('tr-TR').includes(query);
+    return groupMatch && searchMatch;
+  });
+  const groups = ['crypto', 'metals', 'indices', 'bist'];
+  for (const group of groups) {
+    const entries = filtered.filter((market) => market.group === group);
+    if (!entries.length) continue;
+    const section = document.createElement('section');
+    section.className = 'market-group';
+    const heading = document.createElement('div');
+    heading.className = 'market-group-title';
+    const title = document.createElement('span'); title.textContent = groupNames[group];
+    const source = document.createElement('span'); source.className = 'group-source';
+    source.textContent = group === 'bist' || group === 'indices' ? 'Yahoo' : group === 'metals' ? 'Spot · Bybit' : 'Canlı';
+    heading.append(title, source);
+    section.append(heading);
+    for (const market of entries) {
+      const button = document.createElement('button');
+      button.className = `market-item${state.symbol === market.symbol ? ' active' : ''}`;
+      button.type = 'button';
+      const icon = document.createElement('span'); icon.className = 'market-symbol-icon'; icon.textContent = market.icon;
+      const copy = document.createElement('span'); copy.className = 'market-item-copy';
+      const symbol = document.createElement('strong'); symbol.textContent = market.symbol.replace('.IS', '');
+      const name = document.createElement('small'); name.textContent = market.name;
+      copy.append(symbol, name);
+      const price = document.createElement('span'); price.className = 'market-item-price';
+      const cached = state.prices.get(market.symbol);
+      if (cached) {
+        const precision = getPrecision(market.symbol);
+        price.textContent = fmt(cached.close, precision);
+      } else {
+        price.textContent = market.group === 'bist' ? 'Gecik.' : '—';
+      }
+      if (cached?.change > 0) price.classList.add('up');
+      if (cached?.change < 0) price.classList.add('down');
+      button.append(icon, copy, price);
+      button.addEventListener('click', () => selectMarket(market));
+      section.append(button);
+    }
+    ui.list.append(section);
+  }
+}
+
+async function selectMarket(market) {
+  if (market.group === 'crypto') state.source = state.preferredCryptoSource;
+  else if (!market.sources.includes(state.source)) state.source = market.sources[0];
+  if (market.group === 'bist' || market.group === 'indices') state.source = 'yahoo';
+  state.symbol = market.symbol;
+  if ((market.group === 'bist' || market.group === 'indices') && ['3m', '4h'].includes(state.interval)) state.interval = '5m';
+  else if (market.group !== 'bist' && market.group !== 'indices' && state.interval === '1d') state.interval = '1m';
+  await loadMarket();
+}
+
+async function loadMarket() {
+  const market = selectedMarket();
+  if (!market) return;
+  stopSocket();
+  const requestId = ++state.requestId;
+  state.live = false;
+  state.retryCount = 0;
+  state.socketEndpointIndex = 0;
+  state.currentBar = null;
+  state.socketSymbol = state.symbol;
+  renderInstrument(market);
+  clearDisplay();
+  setStatus('stale', 'Bağlanıyor');
+  document.querySelector('#rail-feed-subtitle').textContent = sourceNames[state.source];
+
+  if (state.source === 'tv') {
+    await loadSpotMarket(market, requestId);
+    return;
+  }
+
+  if (!invoke) {
+    setStatus('error', 'Masaüstü uygulaması gerekli');
+    ui.empty.querySelector('strong').textContent = 'Fiyat için masaüstü uygulaması gerekli';
+    ui.empty.querySelector('span:last-child').textContent = 'Borsa akışı Tauri arka ucu üzerinden alınır.';
+    return;
+  }
+
+  if (state.source === 'yahoo') {
+    await loadYahooMarket(market, requestId);
+    return;
+  }
+
+  try {
+    const candles = await invoke('fetch_intraday_candles', {
+      source: state.source,
+      symbol: escapeSymbol(state.symbol),
+      interval: state.interval,
+    });
+    if (requestId !== state.requestId) return;
+    state.candles = candles.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+    if (!state.candles.length) throw new Error('Gün içi mum verisi boş döndü.');
+    paintInitialBars();
+    ui.empty.classList.add('hidden');
+    ui.candleState.textContent = 'İlk canlı mum bekleniyor';
+    ui.chartFootnote.textContent = `Son ${state.candles.length} gün içi mum · canlı akış bağlanıyor`;
+    connectSocket(requestId);
+  } catch (error) {
+    if (requestId !== state.requestId) return;
+    setStatus('error', 'Mum verisi alınamadı');
+    ui.empty.querySelector('strong').textContent = 'Piyasa verisi alınamadı';
+    ui.empty.querySelector('span:last-child').textContent = String(error || 'Kaynak veya sembol yanıt vermedi.');
+    ui.chartFootnote.textContent = 'Akış için yeniden bağlan';
+  }
+}
+
+function normalizeCandle(bar) {
+  return {
+    time: Number(bar.time),
+    open: Number(bar.open),
+    high: Number(bar.high),
+    low: Number(bar.low),
+    close: Number(bar.close),
+    volume: Number(bar.volume || 0),
+  };
+}
+
+async function loadYahooMarket(market, requestId) {
+  try {
+    await refreshYahooMarketData(market, requestId, true);
+    if (requestId !== state.requestId) return;
+    state.yahooRefreshTimer = window.setInterval(() => {
+      void refreshYahooMarketData(market, requestId, false);
+    }, state.yahooRefreshMs);
+  } catch (error) {
+    if (requestId !== state.requestId) return;
+    state.marketOpen = null;
+    renderMarketSession(market, null);
+    setStatus('error', 'Yahoo verisi alınamadı');
+    ui.empty.querySelector('strong').textContent = 'Piyasa verisi alınamadı';
+    ui.empty.querySelector('span:last-child').textContent = String(error || 'Yahoo Finance bu sembole mum döndürmedi.');
+    ui.chartFootnote.textContent = 'Sembolü veya veri sağlayıcısını kontrol edin';
+  }
+}
+
+async function refreshYahooMarketData(market, requestId, initial) {
+  try {
+    const snapshot = await invoke('fetch_yahoo_intraday', {
+      symbol: escapeSymbol(state.symbol),
+      interval: state.interval,
+    });
+    if (requestId !== state.requestId) return;
+    const candles = snapshot.candles.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+    if (!candles.length) throw new Error('Gecikmeli veri boş döndü.');
+    state.candles = candles;
+    state.currentBar = candles.at(-1);
+    state.live = false;
+    state.marketOpen = snapshot.marketOpen;
+    candleSeries.setData(candles);
+    volumeSeries.setData(candles.map((bar) => ({ time: bar.time, value: bar.volume, color: bar.close >= bar.open ? 'rgba(72,200,154,.30)' : 'rgba(238,117,109,.30)' })));
+    const indicators = computeIndicators(candles);
+    emaFastSeries.setData(indicators.ema9);
+    emaSlowSeries.setData(indicators.ema21);
+    emaFastSeries.applyOptions({ visible: document.querySelector('#ema-fast-toggle').checked });
+    emaSlowSeries.applyOptions({ visible: document.querySelector('#ema-slow-toggle').checked });
+    if (initial) chart.timeScale().fitContent();
+    else chart.timeScale().scrollToRealTime();
+    ui.empty.classList.add('hidden');
+    ui.quoteUnit.textContent = snapshot.currency || market.quote;
+    renderQuote(state.currentBar, false);
+    renderIndicatorValues(indicators);
+    updateScore(indicators);
+    const exchangeTime = new Date(state.currentBar.time * 1000).toLocaleString('tr-TR', { timeZone: snapshot.exchangeTimezone || 'Europe/Istanbul' });
+    ui.update.textContent = `Veri zamanı · ${exchangeTime}`;
+    ui.candleState.textContent = snapshot.marketOpen ? 'Seans açık · veri gecikmeli' : 'Son seans mumları';
+    ui.chartFootnote.textContent = `Yahoo Finance · gecikmeli · ${intervalLabels[state.interval]} · ${candles.length} mum`;
+    document.querySelector('#footer-feed-time').textContent = `Yahoo · ${exchangeTime}`;
+    renderMarketSession(market, snapshot.marketOpen);
+    setStatus('stale', 'Yahoo · gecikmeli');
+    ui.runAi.disabled = true;
+    state.prices.set(market.symbol, { close: state.currentBar.close, change: state.currentBar.close - state.currentBar.open });
+    renderMarketList();
+  } catch (error) {
+    if (requestId !== state.requestId) return;
+    if (initial) throw error;
+    ui.update.textContent = 'Gecikmeli veri yenilenemedi';
+    setStatus('error', 'Yahoo güncellemesi alınamadı');
+  }
+}
+
+function precisionFromScale(scale) {
+  if (!Number.isFinite(scale) || scale < 1) return null;
+  const digits = Math.round(Math.log10(scale));
+  return digits >= 0 && digits <= 8 ? digits : null;
+}
+
+// Spot gold trades from Sunday 22:00 to Friday 21:00 UTC, with a short daily
+// break. TradingView shows the last quote as "closed" outside that window.
+function goldSpotOpen(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const minute = Number(values.hour) * 60 + Number(values.minute);
+  if (values.weekday === 'Sat') return false;
+  if (values.weekday === 'Sun') return minute >= 22 * 60;
+  if (values.weekday === 'Fri') return minute < 21 * 60;
+  return minute < 21 * 60 || minute >= 22 * 60;
+}
+
+async function fetchTradingViewQuote(tvSymbol) {
+  const fields = 'close,close%7C1,open,high,low,pricescale,update_mode,description,currency';
+  const response = await fetch(`https://scanner.tradingview.com/symbol?symbol=${encodeURIComponent(tvSymbol)}&fields=${fields}`);
+  if (!response.ok) throw new Error(`TradingView ${response.status}`);
+  const body = await response.json();
+  if (body?.code === 'symbol_not_exists') throw new Error('TradingView bu sembolü tanımıyor.');
+  const price = Number(body['close|1'] ?? body.close);
+  const open = Number(body.open);
+  return {
+    symbol: tvSymbol,
+    description: body.description,
+    currency: body.currency,
+    price,
+    open,
+    high: Number(body.high),
+    low: Number(body.low),
+    priceScale: Number(body.pricescale),
+    change: Number.isFinite(open) ? price - open : null,
+    changePercent: Number.isFinite(open) && open ? (price - open) / open * 100 : null,
+    fetchedAt: Math.floor(Date.now() / 1000),
+  };
+}
+
+async function fetchBybitCandles(symbol, interval) {
+  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' };
+  const response = await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${map[interval]}&limit=200`);
+  if (!response.ok) throw new Error(`Bybit ${response.status}`);
+  const body = await response.json();
+  const list = body?.result?.list;
+  if (!Array.isArray(list) || !list.length) throw new Error('Bybit mum döndürmedi.');
+  return list.slice().reverse().map((row) => ({
+    time: Math.floor(Number(row[0]) / 1000),
+    open: Number(row[1]), high: Number(row[2]), low: Number(row[3]),
+    close: Number(row[4]), volume: Number(row[5]),
+  }));
+}
+
+async function loadSpotMarket(market, requestId) {
+  const chartSymbol = market.chartSymbol || market.symbol;
+  state.socketSymbol = chartSymbol;
+  ui.candleState.textContent = 'Grafik yükleniyor';
+  try {
+    const rows = invoke
+      ? await invoke('fetch_intraday_candles', { source: 'bybit', symbol: chartSymbol, interval: state.interval })
+      : await fetchBybitCandles(chartSymbol, state.interval);
+    if (requestId !== state.requestId) return;
+    state.candles = rows.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+    if (!state.candles.length) throw new Error('Altın grafiği boş döndü.');
+    paintInitialBars();
+    ui.empty.classList.add('hidden');
+    ui.chartFootnote.textContent = `Grafik ${chartSymbol} · ${intervalLabels[state.interval]} · ${state.candles.length} mum`;
+    connectSocket(requestId);
+  } catch (error) {
+    if (requestId !== state.requestId) return;
+    ui.empty.querySelector('strong').textContent = 'Grafik yüklenemedi';
+    ui.empty.querySelector('span:last-child').textContent = String(error || 'Altın grafiği alınamadı.');
+    ui.chartFootnote.textContent = 'Kotasyon yine de canlı';
+  }
+  await refreshSpotQuote(market, requestId, true);
+  clearInterval(state.spotQuoteTimer);
+  state.spotQuoteTimer = window.setInterval(() => void refreshSpotQuote(market, requestId, false), 5_000);
+}
+
+async function refreshSpotQuote(market, requestId, initial) {
+  try {
+    const raw = invoke
+      ? await invoke('fetch_spot_quote', { symbol: market.tvSymbol })
+      : await fetchTradingViewQuote(market.tvSymbol);
+    if (requestId !== state.requestId) return;
+    const quote = normalizeSpotQuote(raw, market);
+    state.spotQuote = quote;
+    state.prices.set(market.symbol, { close: quote.price, change: quote.change ?? 0 });
+    renderSpotQuote(quote);
+    renderMarketList();
+    if (initial) ui.candleState.textContent = goldSpotOpen() ? 'Canlı kotasyon' : 'Spot piyasa kapalı';
+  } catch (error) {
+    if (requestId !== state.requestId) return;
+    if (initial) {
+      setStatus('error', 'TradingView kotasyonu alınamadı');
+      ui.update.textContent = String(error || 'TradingView kotasyonu alınamadı');
+    }
+  }
+}
+
+function normalizeSpotQuote(raw, market) {
+  const price = Number(raw?.price);
+  if (!Number.isFinite(price)) throw new Error('Kotasyon fiyatı okunamadı.');
+  const change = Number(raw?.change);
+  const percent = Number(raw?.changePercent ?? raw?.change_percent);
+  return {
+    price,
+    change: Number.isFinite(change) ? change : null,
+    percent: Number.isFinite(percent) ? percent : null,
+    open: Number(raw?.open),
+    high: Number(raw?.high),
+    low: Number(raw?.low),
+    scale: Number(raw?.priceScale ?? raw?.pricescale),
+    currency: raw?.currency || market.quote,
+    fetchedAt: Number(raw?.fetchedAt) || Math.floor(Date.now() / 1000),
+  };
+}
+
+function renderSpotQuote(quote) {
+  const digits = precisionFromScale(quote.scale) ?? getPrecision(state.symbol);
+  const signed = (value) => `${value > 0 ? '+' : ''}${fmt(value, digits)}`;
+  ui.price.textContent = fmt(quote.price, digits);
+  ui.quoteUnit.textContent = quote.currency;
+  if (quote.change == null) {
+    ui.change.textContent = '—';
+    ui.change.className = 'price-change flat';
+  } else {
+    ui.change.textContent = `${signed(quote.change)} ${quote.percent > 0 ? '+' : ''}${fmt(quote.percent ?? 0, 2)}%`;
+    ui.change.className = `price-change ${quote.change > 0 ? 'up' : quote.change < 0 ? 'down' : 'flat'}`;
+  }
+  const ohlc = [
+    ['O', quote.open], ['Y', quote.high], ['D', quote.low], ['K', quote.price],
+  ].map(([label, value]) => `${label} ${Number.isFinite(value) ? fmt(value, digits) : '—'}`).join('   ');
+  ui.chartPriceMeta.textContent = ohlc;
+  const open = goldSpotOpen();
+  const stamp = new Date(quote.fetchedAt * 1000).toLocaleTimeString('tr-TR', {
+    timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  ui.update.textContent = open ? `Canlı · TradingView · ${stamp}` : `Spot kapalı · son kotasyon ${stamp}`;
+  ui.candleState.textContent = open ? 'Canlı kotasyon' : 'Spot piyasa kapalı';
+  ui.candleState.parentElement.classList.toggle('connected', open);
+  document.querySelector('#footer-feed-time').textContent = `TradingView · ${stamp}`;
+  setStatus(open ? 'live' : 'stale', open ? 'Spot altın · canlı' : 'Spot altın · kapalı');
+  renderMarketSession(selectedMarket());
+}
+
+function paintInitialBars() {
+  candleSeries.setData(state.candles);
+  volumeSeries.setData(state.candles.map((bar) => ({
+    time: bar.time,
+    value: bar.volume,
+    color: bar.close >= bar.open ? 'rgba(72,200,154,.30)' : 'rgba(238,117,109,.30)',
+  })));
+  const series = computeIndicators(state.candles);
+  emaFastSeries.setData(series.ema9);
+  emaSlowSeries.setData(series.ema21);
+  chart.timeScale().fitContent();
+  const latest = state.candles.at(-1);
+  if (latest) {
+    const precision = getPrecision(state.symbol);
+    ui.chartPriceMeta.textContent = `O ${fmt(latest.open, precision)}   Y ${fmt(latest.high, precision)}   D ${fmt(latest.low, precision)}   K ${fmt(latest.close, precision)}`;
+    ui.price.textContent = fmt(latest.close, precision);
+  }
+  emaFastSeries.applyOptions({ visible: document.querySelector('#ema-fast-toggle').checked });
+  emaSlowSeries.applyOptions({ visible: document.querySelector('#ema-slow-toggle').checked });
+}
+
+function socketEndpoints() {
+  if (state.source === 'binance') {
+    const klineStream = `${state.symbol.toLowerCase()}@kline_${state.interval}`;
+    const tradeStream = `${state.symbol.toLowerCase()}@trade`;
+    return [
+      `wss://stream.binance.com:9443/stream?streams=${klineStream}/${tradeStream}`,
+      `wss://data-stream.binance.vision/stream?streams=${klineStream}/${tradeStream}`,
+    ];
+  }
+  return [
+    'wss://stream.bybit.tr/v5/public/linear',
+    'wss://stream.bybit.com/v5/public/linear',
+  ];
+}
+
+function connectSocket(requestId) {
+  clearInterval(state.heartbeatTimer);
+  clearInterval(state.staleTimer);
+  state.heartbeatTimer = null;
+  state.staleTimer = null;
+  const endpoints = socketEndpoints();
+  const endpoint = endpoints[state.socketEndpointIndex % endpoints.length];
+  setStatus('stale', state.retryCount ? 'Canlı akış yeniden bağlanıyor' : 'Canlı akışa bağlanıyor');
+  let socket;
+  try { socket = new WebSocket(endpoint); }
+  catch { scheduleReconnect(requestId, 'Canlı bağlantı başlatılamadı'); return; }
+  state.socket = socket;
+
+  socket.onopen = () => {
+    if (requestId !== state.requestId) return socket.close();
+    state.retryCount = 0;
+    setStatus('stale', 'Akış açık · ilk tick bekleniyor');
+    if (state.source === 'bybit') {
+      const interval = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' }[state.interval];
+      const streamSymbol = state.socketSymbol || state.symbol;
+      socket.send(JSON.stringify({ op: 'subscribe', args: [`kline.${interval}.${streamSymbol}`, `publicTrade.${streamSymbol}`] }));
+      state.heartbeatTimer = window.setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op: 'ping' }));
+      }, 20_000);
+    }
+  };
+
+  socket.onmessage = (event) => {
+    if (requestId !== state.requestId) return;
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (state.source === 'binance') {
+      const bar = parseBinanceBar(message);
+      if (bar) acceptLiveBar(bar);
+      const trade = parseBinanceTrade(message);
+      if (trade) acceptLiveTrade(trade);
+    } else {
+      const bar = parseBybitBar(message);
+      if (bar) acceptLiveBar(bar);
+      const trade = parseBybitTrade(message);
+      if (trade) acceptLiveTrade(trade);
+    }
+  };
+
+  socket.onerror = () => {};
+  socket.onclose = () => {
+    clearInterval(state.heartbeatTimer);
+    if (requestId !== state.requestId) return;
+    if (!state.live && state.retryCount === 0 && state.socketEndpointIndex < endpoints.length - 1) {
+      state.socketEndpointIndex += 1;
+    }
+    state.live = false;
+    setScoreWaiting('Canlı akış kesildi');
+    setStatus('stale', 'Akış kesildi · yeniden bağlanıyor');
+    scheduleReconnect(requestId);
+  };
+
+  state.staleTimer = window.setInterval(() => {
+    if (!state.live || !state.lastTickAt) return;
+    if (Date.now() - state.lastTickAt > state.liveTimeoutMs) {
+      state.live = false;
+      setScoreWaiting('Akış durakladı');
+      setStatus('stale', 'Akış güncellenmiyor');
+      ui.candleState.textContent = 'Son tick eski';
+    }
+  }, 5_000);
+}
+
+function scheduleReconnect(requestId, label) {
+  if (label) setStatus('stale', label);
+  clearTimeout(state.reconnectTimer);
+  state.retryCount += 1;
+  const delay = Math.min(15_000, 800 * 2 ** Math.min(state.retryCount, 4));
+  state.reconnectTimer = window.setTimeout(() => {
+    if (requestId === state.requestId) connectSocket(requestId);
+  }, delay);
+}
+
+function parseBinanceBar(message) {
+  const k = message?.k;
+  if (!k || message.e !== 'kline') return null;
+  const bar = { time: Math.floor(Number(k.t) / 1000), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) };
+  return Object.values(bar).every(Number.isFinite) ? bar : null;
+}
+
+function parseBybitBar(message) {
+  const item = message?.data?.[0];
+  if (!item || !String(message.topic || '').startsWith('kline.')) return null;
+  const bar = { time: Math.floor(Number(item.start) / 1000), open: Number(item.open), high: Number(item.high), low: Number(item.low), close: Number(item.close), volume: Number(item.volume) };
+  return Object.values(bar).every(Number.isFinite) ? bar : null;
+}
+
+function parseBinanceTrade(message) {
+  if (message.stream && message.data && message.data.e === 'trade') {
+    return { price: Number(message.data.p), time: Math.floor(Number(message.data.T) / 1000) };
+  }
+  if (message.e === 'trade') {
+    return { price: Number(message.p), time: Math.floor(Number(message.T) / 1000) };
+  }
+  return null;
+}
+
+function parseBybitTrade(message) {
+  const item = message?.data?.[0];
+  if (!item || !String(message.topic || '').startsWith('publicTrade.')) return null;
+  return { price: Number(item.p), time: Math.floor(Number(item.T) / 1000) };
+}
+
+function acceptLiveTrade(trade) {
+  if (!trade || !Number.isFinite(trade.price)) return;
+  if (state.source === 'tv') return;
+  state.lastTradePrice = trade.price;
+  state.lastTickAt = Date.now();
+  const precision = getPrecision(state.symbol);
+  ui.price.textContent = fmt(trade.price, precision);
+}
+
+function acceptLiveBar(bar) {
+  const latest = state.candles.at(-1);
+  if (latest && bar.time < latest.time) return;
+  if (latest && bar.time === latest.time) state.candles[state.candles.length - 1] = bar;
+  else state.candles.push(bar);
+  if (state.candles.length > MAX_BARS) state.candles.shift();
+  state.currentBar = bar;
+  state.live = true;
+  state.lastTickAt = Date.now();
+  candleSeries.update(bar);
+  volumeSeries.update({ time: bar.time, value: bar.volume, color: bar.close >= bar.open ? 'rgba(72,200,154,.36)' : 'rgba(238,117,109,.36)' });
+  const indicators = computeIndicators(state.candles);
+  updateIndicatorSeries(indicators, bar.time);
+  if (state.source !== 'tv') renderQuote(bar, true);
+  renderIndicatorValues(indicators);
+  updateScore(indicators);
+  updateLiveTimes();
+  ui.empty.classList.add('hidden');
+  if (state.source !== 'tv') {
+    ui.candleState.textContent = 'Canlı mum';
+    ui.candleState.parentElement.classList.add('connected');
+    ui.chartFootnote.textContent = `Canlı · ${intervalLabels[state.interval]} · son ${state.candles.length} mum`;
+    setStatus('live', 'Canlı akış');
+  }
+  ui.runAi.disabled = !state.aiReady || state.source === 'yahoo';
+  renderMarketList();
+}
+
+function updateIndicatorSeries(indicators, time) {
+  const fast = indicators.ema9.at(-1);
+  const slow = indicators.ema21.at(-1);
+  if (fast && Number.isFinite(fast.value)) emaFastSeries.update({ time, value: fast.value });
+  if (slow && Number.isFinite(slow.value)) emaSlowSeries.update({ time, value: slow.value });
+}
+
+function computeIndicators(bars) {
+  const closes = bars.map((bar) => bar.close);
+  const ema9 = emaSeries(bars, 9);
+  const ema12 = emaSeries(bars, 12);
+  const ema21 = emaSeries(bars, 21);
+  const ema26 = emaSeries(bars, 26);
+  const macd = closes.map((_, index) => Number.isFinite(ema12[index]) && Number.isFinite(ema26[index]) ? ema12[index] - ema26[index] : null);
+  const signal = emaArray(macd, 9);
+  const histogram = macd.map((value, index) => Number.isFinite(value) && Number.isFinite(signal[index]) ? value - signal[index] : null);
+  const rsi = rsiSeries(closes, 14);
+  const vwap = sessionVwap(bars);
+  const averageVolume = bars.map((_, index) => {
+    const from = Math.max(0, index - 19);
+    const part = bars.slice(from, index + 1);
+    return part.reduce((sum, bar) => sum + bar.volume, 0) / part.length;
+  });
+  const volumeRatio = bars.map((bar, index) => averageVolume[index] > 0 ? bar.volume / averageVolume[index] : null);
+  const latest = bars.length - 1;
+  return {
+    ema9: ema9.map((value, index) => Number.isFinite(value) ? { time: bars[index].time, value } : null).filter(Boolean),
+    ema21: ema21.map((value, index) => Number.isFinite(value) ? { time: bars[index].time, value } : null).filter(Boolean),
+    ema9Values: ema9,
+    ema21Values: ema21,
+    macd,
+    macdSignal: signal,
+    histogram,
+    rsi,
+    vwap,
+    volumeRatio,
+    latestIndex: latest,
+  };
+}
+
+function emaSeries(bars, period) {
+  return emaArray(bars.map((bar) => bar.close), period);
+}
+
+function emaArray(values, period) {
+  const result = Array(values.length).fill(null);
+  if (values.length < period) return result;
+  const alpha = 2 / (period + 1);
+  let seed = 0;
+  for (let index = 0; index < period; index++) seed += values[index];
+  let previous = seed / period;
+  result[period - 1] = previous;
+  for (let index = period; index < values.length; index++) {
+    previous += alpha * (values[index] - previous);
+    result[index] = previous;
+  }
+  return result;
+}
+
+function rsiSeries(values, period) {
+  const result = Array(values.length).fill(null);
+  if (values.length <= period) return result;
+  let gain = 0, loss = 0;
+  for (let index = 1; index <= period; index++) {
+    const change = values[index] - values[index - 1];
+    gain += Math.max(0, change); loss += Math.max(0, -change);
+  }
+  gain /= period; loss /= period;
+  result[period] = rsiValue(gain, loss);
+  for (let index = period + 1; index < values.length; index++) {
+    const change = values[index] - values[index - 1];
+    gain = (gain * (period - 1) + Math.max(0, change)) / period;
+    loss = (loss * (period - 1) + Math.max(0, -change)) / period;
+    result[index] = rsiValue(gain, loss);
+  }
+  return result;
+}
+
+function rsiValue(gain, loss) {
+  if (loss === 0) return gain === 0 ? 50 : 100;
+  return 100 - 100 / (1 + gain / loss);
+}
+
+function sessionVwap(bars) {
+  const result = Array(bars.length).fill(null);
+  let key = '', sumPV = 0, sumVolume = 0;
+  for (let index = 0; index < bars.length; index++) {
+    const bar = bars[index];
+    const day = new Date(bar.time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' });
+    if (day !== key) { key = day; sumPV = 0; sumVolume = 0; }
+    const typical = (bar.high + bar.low + bar.close) / 3;
+    sumPV += typical * bar.volume;
+    sumVolume += bar.volume;
+    if (sumVolume > 0) result[index] = sumPV / sumVolume;
+  }
+  return result;
+}
+
+function renderQuote(bar, isLive) {
+  const market = selectedMarket();
+  if (!market) return;
+  const precision = getPrecision(state.symbol);
+  ui.price.textContent = fmt(bar.close, precision);
+  ui.quoteUnit.textContent = market.quote;
+  const percent = bar.open ? ((bar.close - bar.open) / bar.open) * 100 : 0;
+  const quotePeriod = state.source === 'yahoo'
+    ? `${intervalLabels[state.interval]} · gecikmeli`
+    : isLive ? intervalLabels[state.interval] : 'günlük mum';
+  const changeText = `${percent > 0 ? '+' : ''}${fmt(percent, 2)}% · ${quotePeriod}`;
+  ui.change.textContent = changeText;
+  ui.change.className = `price-change ${percent > 0 ? 'up' : percent < 0 ? 'down' : 'flat'}`;
+  ui.chartPriceMeta.textContent = `O ${fmt(bar.open, precision)}   Y ${fmt(bar.high, precision)}   D ${fmt(bar.low, precision)}   K ${fmt(bar.close, precision)}`;
+  state.prices.set(market.symbol, { close: bar.close, change: bar.close - bar.open });
+}
+
+function renderIndicatorValues(indicators) {
+  const i = indicators.latestIndex;
+  const bar = state.candles[i];
+  const rsi = indicators.rsi[i];
+  const macd = indicators.macd[i];
+  const macdSignal = indicators.macdSignal[i];
+  const histogram = indicators.histogram[i];
+  const fast = indicators.ema9Values[i];
+  const slow = indicators.ema21Values[i];
+  const vwap = indicators.vwap[i];
+  const ratio = indicators.volumeRatio[i];
+
+  ui.rsi.textContent = Number.isFinite(rsi) ? fmt(rsi, 1) : '—';
+  setIndicatorTone(ui.rsiState, Number.isFinite(rsi) && rsi < 35 ? 'Düşük bölge' : Number.isFinite(rsi) && rsi > 65 ? 'Yüksek bölge' : 'Nötr bölge', Number.isFinite(rsi) && rsi < 35 ? 'up' : Number.isFinite(rsi) && rsi > 65 ? 'down' : '');
+  ui.macd.textContent = Number.isFinite(macd) ? fmt(macd, 3) : '—';
+  setIndicatorTone(ui.macdState, Number.isFinite(histogram) ? `${histogram >= 0 ? 'Pozitif' : 'Negatif'} · sinyal ${fmt(macdSignal, 3)}` : 'Hesaplanıyor', Number.isFinite(histogram) ? histogram >= 0 ? 'up' : 'down' : '');
+  ui.ema.textContent = Number.isFinite(fast) && Number.isFinite(slow) ? `${fmt(fast)} / ${fmt(slow)}` : '—';
+  setIndicatorTone(ui.emaState, Number.isFinite(fast) && Number.isFinite(slow) ? fast >= slow ? 'EMA 9 üstte' : 'EMA 9 altta' : 'Hesaplanıyor', Number.isFinite(fast) && Number.isFinite(slow) ? fast >= slow ? 'up' : 'down' : '');
+  ui.vwap.textContent = Number.isFinite(vwap) ? fmt(vwap) : '—';
+  setIndicatorTone(ui.vwapState, Number.isFinite(vwap) ? bar.close >= vwap ? 'Fiyat üstte' : 'Fiyat altta' : 'Hacim bekleniyor', Number.isFinite(vwap) ? bar.close >= vwap ? 'up' : 'down' : '');
+  ui.volumeRatio.textContent = Number.isFinite(ratio) ? `${fmt(ratio, 2)}×` : '—';
+  setIndicatorTone(ui.volumeState, Number.isFinite(ratio) ? ratio >= 1.2 ? 'Ortalamadan yüksek' : '20 mum ortalaması' : 'Hesaplanıyor', Number.isFinite(ratio) && ratio >= 1.2 ? 'up' : '');
+}
+
+function setIndicatorTone(element, text, tone) {
+  element.textContent = text;
+  element.className = tone;
+}
+
+function updateScore(indicators) {
+  if (!state.live || state.candles.length < 32) {
+    setScoreWaiting(state.live ? 'Gösterge hazırlanıyor' : 'Canlı akış bekleniyor');
+    return;
+  }
+  const analysis = state.method === 'ict' ? analyzeIct() : analyzeTechnical(indicators);
+  state.lastAnalysis = analysis;
+  const horizonThreshold = ['scalp', 'session', 'swing'].includes(state.horizon) ? 3 : 2;
+  let action = 'HOLD';
+  if (analysis.score >= horizonThreshold) action = 'BUY';
+  if (analysis.score <= -horizonThreshold) action = 'SELL';
+  const confidence = Math.min(100, Math.round(Math.abs(analysis.score) / analysis.maxScore * 100));
+  ui.scoreNumber.textContent = String(confidence);
+  ui.scoreDirection.className = `score-direction ${action === 'BUY' ? 'buy' : action === 'SELL' ? 'sell' : 'waiting'}`;
+  ui.scoreDirection.textContent = action === 'BUY' ? 'AL · yukarı yön' : action === 'SELL' ? 'SAT · aşağı yön' : 'BEKLE · karışık';
+  ui.scoreFill.style.width = `${confidence}%`;
+  ui.scoreFill.className = action === 'BUY' ? 'buy' : action === 'SELL' ? 'sell' : '';
+  ui.scoreExplanation.textContent = `${analysis.label} · ${intervalLabels[state.interval]} · ${horizonLabel(state.horizon)}. Puan, kazanma olasılığı değildir.`;
+  renderConfluences(analysis.factors);
+  ui.runAi.disabled = !state.aiReady || state.source === 'yahoo';
+}
+
+function horizonLabel(horizon) {
+  return { scalp: '1–5 dk', short: '5–30 dk', intraday: '30–120 dk', long: '2–8 sa', session: '2–8 sa', swing: '1–5 gün' }[horizon] || '30–120 dk';
+}
+
+function analyzeTechnical(indicators) {
+  const i = indicators.latestIndex;
+  const bar = state.candles[i];
+  const factors = [];
+  let score = 0;
+  const push = (text, direction, weight = 1) => { factors.push({ text, direction }); score += direction === 'up' ? weight : direction === 'down' ? -weight : 0; };
+  const fast = indicators.ema9Values[i], slow = indicators.ema21Values[i];
+  const rsi = indicators.rsi[i], histogram = indicators.histogram[i], vwap = indicators.vwap[i], volumeRatio = indicators.volumeRatio[i];
+  if (Number.isFinite(fast) && Number.isFinite(slow)) push(fast >= slow ? 'EMA 9, EMA 21 üzerinde' : 'EMA 9, EMA 21 altında', fast >= slow ? 'up' : 'down', 2);
+  if (Number.isFinite(vwap)) push(bar.close >= vwap ? 'Fiyat gün içi VWAP üzerinde' : 'Fiyat gün içi VWAP altında', bar.close >= vwap ? 'up' : 'down');
+  if (Number.isFinite(histogram)) push(histogram >= 0 ? 'MACD histogramı pozitif' : 'MACD histogramı negatif', histogram >= 0 ? 'up' : 'down');
+  if (Number.isFinite(rsi)) {
+    if (rsi < 35) push('RSI 35 altında · zayıf momentum', 'up');
+    else if (rsi > 70) push('RSI 70 üzerinde · aşırı alım riski', 'down');
+    else if (rsi > 52) push('RSI orta çizginin üzerinde', 'up');
+    else if (rsi < 48) push('RSI orta çizginin altında', 'down');
+    else push('RSI nötr bantta', 'neutral');
+  }
+  if (Number.isFinite(volumeRatio) && volumeRatio >= 1.2) push(bar.close >= bar.open ? 'Yüksek hacim yükselişi destekliyor' : 'Yüksek hacim düşüşü destekliyor', bar.close >= bar.open ? 'up' : 'down');
+  const lookback = ['scalp', 'short'].includes(state.horizon) ? 12 : 20;
+  const previous = state.candles.slice(-lookback - 1, -1);
+  if (previous.length >= lookback) {
+    const recentHigh = Math.max(...previous.map((item) => item.high));
+    const recentLow = Math.min(...previous.map((item) => item.low));
+    if (bar.close > recentHigh) push(`${lookback} mum tepesinin üzerinde kapanış`, 'up', 2);
+    else if (bar.close < recentLow) push(`${lookback} mum dibinin altında kapanış`, 'down', 2);
+  }
+  return { score, maxScore: 8, factors, label: 'Teknik confluence' };
+}
+
+function analyzeIct() {
+  const bars = state.candles;
+  const latest = bars.at(-1);
+  const factors = [];
+  let score = 0;
+  const add = (text, direction, weight = 1) => { factors.push({ text, direction }); score += direction === 'up' ? weight : direction === 'down' ? -weight : 0; };
+  const prior = bars.slice(-31, -1);
+  if (prior.length < 20) return { score: 0, maxScore: 6, factors: [{ text: 'ICT yapısı için daha fazla canlı mum gerekiyor', direction: 'neutral' }], label: 'ICT yapı analizi' };
+
+  const swingHigh = findSwing(bars, 'high');
+  const swingLow = findSwing(bars, 'low');
+  let bullishBos = false, bearishBos = false;
+  if (swingHigh && latest.close > swingHigh.price && bars.at(-2).close <= swingHigh.price) {
+    bullishBos = true; add('Yapı kırılımı (BOS) · son tepenin üstünde', 'up', 2);
+  } else if (swingLow && latest.close < swingLow.price && bars.at(-2).close >= swingLow.price) {
+    bearishBos = true; add('Yapı kırılımı (BOS) · son dibin altında', 'down', 2);
+  }
+
+  const liquidityWindow = bars.slice(-21, -1);
+  const priorHigh = Math.max(...liquidityWindow.map((bar) => bar.high));
+  const priorLow = Math.min(...liquidityWindow.map((bar) => bar.low));
+  if (latest.high > priorHigh && latest.close < priorHigh) add('Üst likidite süpürüldü · fiyat aralığa döndü', 'down', 2);
+  else if (latest.low < priorLow && latest.close > priorLow) add('Alt likidite süpürüldü · fiyat aralığa döndü', 'up', 2);
+  else add('Son 20 mumda likidite süpürmesi yok', 'neutral');
+
+  const twoBack = bars.at(-3);
+  if (twoBack && latest.low > twoBack.high) add('Yukarı yönlü fair value gap oluştu', 'up');
+  else if (twoBack && latest.high < twoBack.low) add('Aşağı yönlü fair value gap oluştu', 'down');
+  else add('Yeni fair value gap yok', 'neutral');
+
+  const block = findOrderBlock(bars, bullishBos ? 'up' : bearishBos ? 'down' : null);
+  if (block && latest.low <= block.high && latest.high >= block.low) {
+    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı test ediliyor`, block.direction);
+  } else if (block) {
+    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı yakın değil`, 'neutral');
+  } else {
+    add('Yeni yapı kırılımı · order block teyidi yok', 'neutral');
+  }
+  return { score, maxScore: 7, factors, label: 'ICT · BOS, likidite, FVG ve order block' };
+}
+
+function findSwing(bars, field) {
+  for (let index = bars.length - 3; index >= Math.max(2, bars.length - 34); index--) {
+    const current = bars[index][field];
+    const left = bars[index - 1][field], right = bars[index + 1][field];
+    if (field === 'high' && current > left && current >= right) return { price: current, index };
+    if (field === 'low' && current < left && current <= right) return { price: current, index };
+  }
+  return null;
+}
+
+function findOrderBlock(bars, direction) {
+  if (!direction) return null;
+  const start = Math.max(0, bars.length - 13);
+  for (let index = bars.length - 2; index >= start; index--) {
+    const bar = bars[index];
+    const bearish = bar.close < bar.open;
+    if ((direction === 'up' && bearish) || (direction === 'down' && !bearish)) {
+      return { low: bar.low, high: bar.high, direction };
+    }
+  }
+  return null;
+}
+
+function renderConfluences(factors) {
+  ui.confluences.replaceChildren();
+  for (const factor of factors) {
+    const row = document.createElement('div');
+    row.className = `confluence-row ${factor.direction}`;
+    const dot = document.createElement('i'); dot.className = 'confluence-dot';
+    const text = document.createElement('span'); text.textContent = factor.text;
+    row.append(dot, text);
+    ui.confluences.append(row);
+  }
+}
+
+function updateLiveTimes() {
+  const now = new Date();
+  const time = now.toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  ui.update.textContent = `Canlı · ${time}`;
+  document.querySelector('#footer-feed-time').textContent = `Son tick ${time}`;
+}
+
+function updateClock() {
+  document.querySelector('#local-clock').textContent = new Date().toLocaleTimeString('tr-TR', {
+    timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  renderMarketSession(selectedMarket());
+}
+
+function closeUpdateDialog() {
+  if (ui.updateDialog.open) ui.updateDialog.close();
+}
+
+async function checkForUpdates(silent = false) {
+  if (!invoke || !ui.updateButton || ui.updateButton.disabled) return;
+  const label = document.querySelector('#update-button-label');
+  ui.updateButton.disabled = true;
+  label.textContent = 'Denetleniyor';
+  try {
+    const update = await check();
+    if (!update) {
+      ui.updateButton.title = 'Uygulama güncel';
+      if (!silent) {
+        state.pendingUpdate = null;
+        ui.updateVersion.textContent = '';
+        ui.updateNotes.textContent = '';
+        ui.installUpdate.hidden = true;
+        ui.updateMessage.textContent = 'Bu uygulama sürümü için yeni bir güncelleme yok.';
+        ui.updateDialog.showModal();
+      }
+      return;
+    }
+    state.pendingUpdate = update;
+    ui.updateButton.title = `Yeni sürüm bulundu: ${update.version}`;
+    ui.updateVersion.textContent = `Yeni sürüm · ${update.version}`;
+    ui.updateNotes.textContent = update.body || 'Bu sürüm için yayın notu eklenmemiş.';
+    ui.updateMessage.textContent = 'Yeni sürüm GitHub üzerinden doğrulanıp güvenli biçimde kurulabilir.';
+    ui.installUpdate.hidden = false;
+    ui.installUpdate.disabled = false;
+    ui.installUpdate.textContent = 'İndir ve kur';
+    ui.updateDialog.showModal();
+  } catch (error) {
+    ui.updateButton.title = 'Güncelleme bilgisi alınamadı';
+    if (!silent) {
+      state.pendingUpdate = null;
+      ui.updateVersion.textContent = '';
+      ui.updateNotes.textContent = '';
+      ui.installUpdate.hidden = true;
+      ui.updateMessage.textContent = `GitHub güncellemesi denetlenemedi: ${String(error || 'Bağlantı hatası')}`;
+      ui.updateDialog.showModal();
+    }
+  } finally {
+    label.textContent = 'Güncelle';
+    ui.updateButton.disabled = false;
+  }
+}
+
+async function installPendingUpdate() {
+  const update = state.pendingUpdate;
+  if (!update || ui.installUpdate.disabled) return;
+  ui.installUpdate.disabled = true;
+  ui.installUpdate.textContent = 'İndiriliyor…';
+  ui.updateMessage.textContent = 'İmzalı güncelleme indiriliyor…';
+  let downloaded = 0;
+  let contentLength = 0;
+  try {
+    await update.downloadAndInstall((event) => {
+      if (event.event === 'Started') {
+        contentLength = event.data.contentLength || 0;
+      } else if (event.event === 'Progress') {
+        downloaded += event.data.chunkLength;
+        const percent = contentLength ? ` · ${Math.min(100, Math.round(downloaded * 100 / contentLength))}%` : '';
+        ui.installUpdate.textContent = `İndiriliyor${percent}`;
+      } else if (event.event === 'Finished') {
+        ui.updateMessage.textContent = 'Kurulum tamamlandı; uygulama yeniden başlatılıyor…';
+      }
+    });
+    await relaunch();
+  } catch (error) {
+    ui.updateMessage.textContent = `Güncelleme kurulamadı: ${String(error || 'Kurulum hatası')}`;
+    ui.installUpdate.disabled = false;
+    ui.installUpdate.textContent = 'Yeniden dene';
+  }
+}
+
+function handleCrosshair(param) {
+  if (!param?.seriesData) return;
+  const bar = param.seriesData.get(candleSeries);
+  if (!bar) return;
+  const precision = getPrecision(state.symbol);
+  ui.chartPriceMeta.textContent = `O ${fmt(bar.open, precision)}   Y ${fmt(bar.high, precision)}   D ${fmt(bar.low, precision)}   K ${fmt(bar.close, precision)}`;
+}
+
+async function runAiAnalysis() {
+  if (!state.live || !state.lastAnalysis || !state.aiReady || state.aiBusy) return;
+  state.aiBusy = true;
+  ui.runAi.disabled = true;
+  ui.runAi.classList.add('loading');
+  ui.aiResponse.textContent = `${ui.model.value} canlı mumları inceliyor…`;
+  const market = selectedMarket();
+  const context = {
+    symbol: state.symbol,
+    source: sourceNames[state.source],
+    interval: state.interval,
+    horizon: horizonLabel(state.horizon),
+    method: state.method === 'ict' ? 'ICT' : 'Teknik indikatörler',
+    lastPrice: state.currentBar?.close,
+    currentCandle: state.currentBar,
+    score: { direction: ui.scoreDirection.textContent, value: Number(ui.scoreNumber.textContent), factors: state.lastAnalysis.factors },
+    indicators: {
+      rsi14: ui.rsi.textContent,
+      macd: ui.macd.textContent,
+      ema9_21: ui.ema.textContent,
+      vwap: ui.vwap.textContent,
+      volumeRatio: ui.volumeRatio.textContent,
+    },
+    recentIntradayCandles: state.candles.slice(-12),
+    note: `${market?.name || state.symbol}. Fiyat ve mumlar ${sourceNames[state.source]} canlı akışından gelir.`,
+  };
+  try {
+    const result = await invoke('analyze_live_market', { model: ui.model.value, context });
+    ui.aiResponse.textContent = result;
+  } catch (error) {
+    ui.aiResponse.textContent = String(error || 'AI isteği tamamlanamadı.');
+  } finally {
+    state.aiBusy = false;
+    ui.runAi.classList.remove('loading');
+    ui.runAi.disabled = !state.live || !state.aiReady;
+  }
+}
+
+async function refreshAiStatus() {
+  try {
+    state.aiKeyStored = await invoke('ai_key_is_configured');
+  } catch {
+    state.aiKeyStored = false;
+  }
+  if (!state.aiKeyStored) {
+    state.aiReady = false;
+    state.aiModels = [];
+    ui.settingsState.textContent = 'Anahtar gerekli';
+    ui.settingsState.classList.remove('ready');
+    ui.keyState.className = 'key-state';
+    ui.keyState.lastElementChild.textContent = 'Yeni API anahtarını kaydedin';
+    populateModels(FALLBACK_AI_MODELS);
+  } else {
+    await refreshAiModels(false);
+  }
+  ui.runAi.disabled = !state.live || !state.aiReady;
+}
+
+async function refreshAiModels(showResult) {
+  try {
+    const response = await invoke('list_ai_models');
+    const models = response?.models || [];
+    const defaultModel = response?.default_model;
+    if (!models.length) throw new Error('Sağlayıcı kullanılabilir model listelemedi.');
+    state.aiModels = models;
+    state.aiReady = true;
+    populateModels(models, defaultModel);
+    populateSettingsModels(models, defaultModel);
+    ui.settingsState.textContent = 'Bağlı';
+    ui.settingsState.classList.add('ready');
+    ui.keyState.className = 'key-state ready';
+    ui.keyState.lastElementChild.textContent = `Bağlantı doğrulandı · ${models.length} model`;
+    if (showResult) ui.aiResponse.textContent = `AI bağlantısı hazır. ${models.length} kullanılabilir model bulundu.`;
+    return true;
+  } catch (error) {
+    state.aiReady = false;
+    state.aiModels = [];
+    populateModels(FALLBACK_AI_MODELS);
+    populateSettingsModels(FALLBACK_AI_MODELS);
+    ui.settingsState.textContent = 'Bağlantı hatası';
+    ui.settingsState.classList.remove('ready');
+    ui.keyState.className = 'key-state error';
+    ui.keyState.lastElementChild.textContent = String(error || 'AI sağlayıcısı doğrulanamadı');
+    if (showResult) ui.aiResponse.textContent = String(error || 'AI sağlayıcısı doğrulanamadı');
+    return false;
+  } finally {
+    ui.runAi.disabled = !state.live || !state.aiReady;
+  }
+}
+
+function populateSettingsModels(models = FALLBACK_AI_MODELS, defaultModel) {
+  const select = document.querySelector('#ai-model-settings');
+  if (!select) return;
+  const previous = select.value;
+  select.replaceChildren();
+  for (const model of models) {
+    const option = document.createElement('option');
+    option.value = model;
+    option.textContent = model;
+    select.append(option);
+  }
+  const preferred = defaultModel || (models.includes('mistral-small-2603') ? 'mistral-small-2603' : models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : models[0]);
+  select.value = models.includes(previous) ? previous : preferred || '';
+  const info = document.querySelector('#model-info');
+  if (info) {
+    info.textContent = `${models.length} model yüklendi. Varsayılan: ${preferred || '—'}`;
+  }
+}
+
+function openSettings() {
+  ui.settings.showModal();
+  ui.apiKey.value = '';
+  void refreshAiStatus();
+  populateSettingsModels(state.aiModels.length ? state.aiModels : FALLBACK_AI_MODELS);
+  document.querySelector('#default-method').value = state.method;
+  document.querySelector('#default-horizon').value = state.horizon;
+  document.querySelector('#show-volume').checked = true;
+  document.querySelector('#show-ema-fast').checked = true;
+  document.querySelector('#show-ema-slow').checked = true;
+  const themeSelect = document.querySelector('#theme-select');
+  if (themeSelect) themeSelect.value = state.theme;
+  const candleColors = document.querySelector('#candle-colors');
+  if (candleColors) candleColors.value = 'default';
+  const liveTimeout = document.querySelector('#live-timeout');
+  if (liveTimeout) liveTimeout.value = String(state.liveTimeoutMs);
+  const yahooRefresh = document.querySelector('#yahoo-refresh');
+  if (yahooRefresh) yahooRefresh.value = String(state.yahooRefreshMs);
+  const cryptoSource = document.querySelector('#default-crypto-source');
+  if (cryptoSource) cryptoSource.value = state.preferredCryptoSource;
+}
+
+async function saveAiKey() {
+  const key = ui.apiKey.value.trim();
+  if (!key) {
+    ui.keyState.className = 'key-state error';
+    ui.keyState.lastElementChild.textContent = 'Anahtar girilmedi';
+    return;
+  }
+  const button = document.querySelector('#save-key');
+  button.disabled = true;
+  try {
+    await invoke('save_ai_key', { apiKey: key });
+    ui.apiKey.value = '';
+    state.aiKeyStored = true;
+    await refreshAiModels(true);
+  } catch (error) {
+    ui.keyState.className = 'key-state error';
+    ui.keyState.lastElementChild.textContent = String(error || 'Anahtar kaydedilemedi');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removeAiKey() {
+  try {
+    await invoke('remove_ai_key');
+    state.aiReady = false;
+    state.aiKeyStored = false;
+    await refreshAiStatus();
+  } catch (error) {
+    ui.keyState.className = 'key-state error';
+    ui.keyState.lastElementChild.textContent = String(error || 'Anahtar silinemedi');
+  }
+}
+
+async function testAiConnection() {
+  const button = ui.testAi;
+  const selectedModel = ui.model.value || 'mistral-small-2603';
+  button.disabled = true;
+  ui.keyState.className = 'key-state';
+  ui.keyState.lastElementChild.textContent = `AI uç noktası ve anahtar denetleniyor (${selectedModel})…`;
+  try {
+    state.aiKeyStored = await invoke('ai_key_is_configured');
+    if (!state.aiKeyStored) throw new Error('Önce yeni API anahtarını kaydedin.');
+    const result = await invoke('test_ai_connection', { model: selectedModel });
+    ui.keyState.className = 'key-state ready';
+    ui.keyState.lastElementChild.textContent = result;
+    await refreshAiModels(false);
+  } catch (error) {
+    state.aiReady = false;
+    ui.keyState.className = 'key-state error';
+    ui.keyState.lastElementChild.textContent = String(error || 'AI bağlantısı doğrulanamadı');
+  } finally {
+    button.disabled = false;
+    ui.runAi.disabled = !state.live || !state.aiReady;
+  }
+}
+
+function showSearchError(message) {
+  const element = document.querySelector('#search-error');
+  if (!element) return;
+  element.textContent = message || '';
+  element.hidden = !message;
+}
+
+function applyTheme(mode) {
+  state.theme = mode;
+  const resolved = mode === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    : mode;
+  document.documentElement.dataset.theme = resolved;
+  const light = resolved === 'light';
+  chart.applyOptions({
+    layout: {
+      background: { type: ColorType.Solid, color: light ? '#f6f4f0' : '#131211' },
+      textColor: light ? '#5b574f' : '#9c968c',
+    },
+    grid: {
+      vertLines: { color: light ? 'rgba(0,0,0,.055)' : 'rgba(255,255,255,.045)' },
+      horzLines: { color: light ? 'rgba(0,0,0,.055)' : 'rgba(255,255,255,.045)' },
+    },
+  });
+}
+
+const candlePalettes = {
+  default: { up: '#3fae86', down: '#d96a63' },
+  'blue-red': { up: '#4f8fd6', down: '#d96a63' },
+  'green-red-traditional': { up: '#2f9e6e', down: '#cf5a52' },
+};
+
+function applyCandleColors(scheme) {
+  const palette = candlePalettes[scheme] || candlePalettes.default;
+  candleSeries.applyOptions({
+    upColor: palette.up, downColor: palette.down,
+    wickUpColor: palette.up, wickDownColor: palette.down,
+  });
+  document.documentElement.style.setProperty('--up', palette.up);
+  document.documentElement.style.setProperty('--down', palette.down);
+}
+
+function registerEvents() {
+  document.querySelectorAll('.market-tab').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.group = button.dataset.group;
+      document.querySelectorAll('.market-tab').forEach((tab) => {
+        const active = tab === button;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+      });
+      renderMarketList();
+    });
+  });
+  ui.search.addEventListener('input', () => {
+    showSearchError('');
+    renderMarketList();
+  });
+  ui.search.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      const query = ui.search.value.trim().toUpperCase().replace(/\s+/g, '');
+      showSearchError('');
+      const aliases = {
+        GOLD: 'XAUUSD', XAU: 'XAUUSD', XAUUSD: 'XAUUSD',
+        SILVER: 'XAGUSDT', XAG: 'XAGUSDT', XAGUSD: 'XAGUSDT',
+        BTCUSD: 'BTCUSDT', ETHUSD: 'ETHUSDT',
+      };
+      const normalizedQuery = marketAliases[query] || aliases[query] || query;
+      const found = markets.find((market) => market.symbol === normalizedQuery || market.symbol.replace('.IS', '') === normalizedQuery || market.name.toUpperCase().includes(query));
+      if (found) {
+        selectMarket(found);
+      } else {
+        const customMarket = parseCustomSymbol(normalizedQuery);
+        if (customMarket) {
+          if (!markets.some((market) => market.symbol === customMarket.symbol)) markets.unshift(customMarket);
+          state.group = 'all'; state.search.value = '';
+          selectMarket(customMarket);
+        } else {
+          showSearchError(`${query} tanınmadı. Kripto için BTCUSDT, altın için XAUUSD, BIST için THYAO.IS, endeks için ^NDX dene.`);
+        }
+      }
+    }
+    if (event.key === 'Escape') ui.search.value = '';
+  });
+
+function parseCustomSymbol(query) {
+  if (!query) return null;
+
+  // Yahoo Finance format (stocks/indices starting with ^ or containing .)
+  if (query.startsWith('^') || query.includes('.')) {
+    return {
+      symbol: query,
+      name: 'Özel sembol (Yahoo)',
+      icon: query.replace(/[\^\.].*/, '').slice(0, 4).toUpperCase(),
+      group: query.endsWith('.IS') ? 'bist' : 'indices',
+      sources: ['yahoo'],
+      quote: query.endsWith('.IS') ? 'TRY' : 'USD',
+      calendar: query.endsWith('.IS') ? 'bist' : 'us',
+      custom: true,
+    };
+  }
+
+  // Crypto/Bybit/Binance format with various quote currencies
+  const quoteCurrencies = ['USDT', 'USDC', 'BUSD', 'FDUSD', 'TUSD', 'BTC', 'ETH', 'BNB', 'TRY', 'EUR', 'USD'];
+  for (const quote of quoteCurrencies) {
+    if (query.endsWith(quote) && query.length > quote.length + 1) {
+      const base = query.slice(0, -quote.length);
+      if (/^[A-Z0-9]{2,10}$/.test(base)) {
+        const isBybitMetal = (base === 'XAU' || base === 'XAG') && quote === 'USDT';
+        return {
+          symbol: query,
+          name: `${base}/${quote} ${isBybitMetal ? '(Bybit Lineer)' : ''}`,
+          icon: base.slice(0, 2).toUpperCase(),
+          group: isBybitMetal ? 'metals' : 'crypto',
+          sources: isBybitMetal ? ['bybit'] : ['bybit', 'binance'],
+          quote: quote,
+          custom: true,
+        };
+      }
+    }
+  }
+
+  // Bare base symbol - assume USDT
+  if (/^[A-Z0-9]{2,10}$/.test(query)) {
+    return {
+      symbol: `${query}USDT`,
+      name: `${query}/USDT (varsayılan)`,
+      icon: query.slice(0, 2).toUpperCase(),
+      group: 'crypto',
+      sources: ['bybit', 'binance'],
+      quote: 'USDT',
+      custom: true,
+    };
+  }
+
+  return null;
+}
+  document.querySelectorAll('[data-interval]').forEach((button) => button.addEventListener('click', () => {
+    const next = button.dataset.interval;
+    if (next === state.interval) return;
+    state.interval = next;
+    loadMarket();
+  }));
+  ui.source.addEventListener('change', () => {
+    const market = selectedMarket();
+    if (!market?.sources.includes(ui.source.value)) return;
+    state.source = ui.source.value;
+    loadMarket();
+  });
+  document.querySelector('#refresh-market').addEventListener('click', loadMarket);
+  document.querySelector('#fit-chart').addEventListener('click', () => chart.timeScale().fitContent());
+  document.querySelector('#ema-fast-toggle').addEventListener('change', (event) => emaFastSeries.applyOptions({ visible: event.target.checked }));
+  document.querySelector('#ema-slow-toggle').addEventListener('change', (event) => emaSlowSeries.applyOptions({ visible: event.target.checked }));
+  document.querySelectorAll('[data-method]').forEach((button) => button.addEventListener('click', () => {
+    state.method = button.dataset.method;
+    document.querySelectorAll('[data-method]').forEach((tab) => {
+      const active = tab === button;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    if (state.live) updateScore(computeIndicators(state.candles));
+  }));
+  ui.horizon.addEventListener('change', () => {
+    state.horizon = ui.horizon.value;
+    if (state.live) updateScore(computeIndicators(state.candles));
+  });
+  ui.model.addEventListener('change', () => {
+    ui.aiResponse.textContent = `Seçili model: ${ui.model.value}. Canlı akış bağlıyken yorumlatabilirsin.`;
+  });
+  ui.runAi.addEventListener('click', runAiAnalysis);
+  ui.updateButton.addEventListener('click', () => void checkForUpdates(false));
+  ui.installUpdate.addEventListener('click', () => void installPendingUpdate());
+  document.querySelector('#close-update-dialog').addEventListener('click', closeUpdateDialog);
+  document.querySelector('#later-update').addEventListener('click', closeUpdateDialog);
+  document.querySelector('#open-settings').addEventListener('click', openSettings);
+  document.querySelector('#open-settings-inline').addEventListener('click', openSettings);
+  document.querySelector('#save-key').addEventListener('click', saveAiKey);
+  document.querySelector('#remove-key').addEventListener('click', removeAiKey);
+  ui.testAi.addEventListener('click', testAiConnection);
+  document.querySelector('#toggle-key').addEventListener('click', () => {
+    ui.apiKey.type = ui.apiKey.type === 'password' ? 'text' : 'password';
+  });
+
+  // Settings dialog tab switching
+  document.querySelectorAll('.dialog-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      document.querySelectorAll('.dialog-tab').forEach((t) => {
+        t.classList.toggle('active', t === tab);
+        t.setAttribute('aria-selected', t === tab);
+      });
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === `tab-${target}`);
+      });
+    });
+  });
+
+  // Settings: AI model selection sync
+  const aiModelSettings = document.querySelector('#ai-model-settings');
+  if (aiModelSettings) {
+    aiModelSettings.addEventListener('change', () => {
+      ui.model.value = aiModelSettings.value;
+      ui.aiResponse.textContent = `Seçili model: ${aiModelSettings.value}. Canlı akış bağlıyken yorumlatabilirsin.`;
+    });
+  }
+
+  // Settings: Default method
+  const defaultMethod = document.querySelector('#default-method');
+  if (defaultMethod) {
+    defaultMethod.addEventListener('change', () => {
+      state.method = defaultMethod.value;
+      document.querySelectorAll('[data-method]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.method === state.method);
+        btn.setAttribute('aria-selected', btn.dataset.method === state.method);
+      });
+      if (state.live) updateScore(computeIndicators(state.candles));
+    });
+  }
+
+  // Settings: Default horizon
+  const defaultHorizon = document.querySelector('#default-horizon');
+  if (defaultHorizon) {
+    defaultHorizon.addEventListener('change', () => {
+      state.horizon = defaultHorizon.value;
+      ui.horizon.value = state.horizon;
+      if (state.live) updateScore(computeIndicators(state.candles));
+    });
+  }
+
+  // Settings: Chart toggles
+  const showVolume = document.querySelector('#show-volume');
+  if (showVolume) showVolume.addEventListener('change', (e) => volumeSeries.applyOptions({ visible: e.target.checked }));
+  const showEmaFast = document.querySelector('#show-ema-fast');
+  if (showEmaFast) showEmaFast.addEventListener('change', (e) => emaFastSeries.applyOptions({ visible: e.target.checked }));
+  const showEmaSlow = document.querySelector('#show-ema-slow');
+  if (showEmaSlow) showEmaSlow.addEventListener('change', (e) => emaSlowSeries.applyOptions({ visible: e.target.checked }));
+  const showGrid = document.querySelector('#show-grid');
+  if (showGrid) showGrid.addEventListener('change', (e) => chart.applyOptions({
+    grid: { vertLines: { visible: e.target.checked }, horzLines: { visible: e.target.checked } },
+  }));
+
+  // Settings: appearance and data cadence
+  const themeSelect = document.querySelector('#theme-select');
+  if (themeSelect) themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+  const candleColors = document.querySelector('#candle-colors');
+  if (candleColors) candleColors.addEventListener('change', () => applyCandleColors(candleColors.value));
+  const liveTimeout = document.querySelector('#live-timeout');
+  if (liveTimeout) liveTimeout.addEventListener('change', () => {
+    state.liveTimeoutMs = Number(liveTimeout.value) || LIVE_TIMEOUT_MS;
+  });
+  const yahooRefresh = document.querySelector('#yahoo-refresh');
+  if (yahooRefresh) yahooRefresh.addEventListener('change', () => {
+    state.yahooRefreshMs = Number(yahooRefresh.value) || 60_000;
+  });
+  const cryptoSource = document.querySelector('#default-crypto-source');
+  if (cryptoSource) cryptoSource.addEventListener('change', () => {
+    state.preferredCryptoSource = cryptoSource.value;
+    const market = selectedMarket();
+    if (market?.group === 'crypto') {
+      state.source = cryptoSource.value;
+      void loadMarket();
+    }
+  });
+
+  // Settings: Add custom symbol
+  const addCustomSymbol = document.querySelector('#add-custom-symbol');
+  if (addCustomSymbol) {
+    addCustomSymbol.addEventListener('click', () => {
+      const symbol = document.querySelector('#custom-symbol')?.value?.trim()?.toUpperCase();
+      const name = document.querySelector('#custom-name')?.value?.trim() || 'Özel sembol';
+      const group = document.querySelector('#custom-group')?.value || 'crypto';
+      if (!symbol) return;
+      const formattedSymbol = symbol.endsWith('USDT') ? symbol : `${symbol}USDT`;
+      if (markets.some((m) => m.symbol === formattedSymbol)) {
+        alert('Bu sembol zaten listede var.');
+        return;
+      }
+      const icon = formattedSymbol.slice(0, 2).toUpperCase();
+      const custom = { symbol: formattedSymbol, name, icon, group, sources: group === 'crypto' ? ['bybit', 'binance'] : ['bybit'], quote: 'USDT' };
+      markets.unshift(custom);
+      renderMarketList();
+      selectMarket(custom);
+      document.querySelector('#custom-symbol').value = '';
+      document.querySelector('#custom-name').value = '';
+    });
+  }
+
+  chart.subscribeCrosshairMove(handleCrosshair);
+}
+
+function populateModels(models = FALLBACK_AI_MODELS, defaultModel) {
+  const previous = ui.model.value;
+  ui.model.replaceChildren();
+  for (const model of models) {
+    const option = document.createElement('option');
+    option.value = model;
+    option.textContent = model;
+    ui.model.append(option);
+  }
+  const preferred = defaultModel || (models.includes('mistral-small-2603') ? 'mistral-small-2603' : models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : models[0]);
+  ui.model.value = models.includes(previous) ? previous : preferred || '';
+}
+
+async function init() {
+  applyTheme(state.theme);
+  applyCandleColors('default');
+  populateModels(FALLBACK_AI_MODELS);
+  registerEvents();
+  renderMarketList();
+  updateClock();
+  window.setInterval(updateClock, 1000);
+  void refreshAiStatus();
+  await loadMarket();
+  window.setTimeout(() => void checkForUpdates(true), 5000);
+}
+
+void init();

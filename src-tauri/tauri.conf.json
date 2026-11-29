@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Piyasa Pusula",
+  "version": "0.3.0",
+  "identifier": "com.piyasapusula.desktop",
+  "build": {
+    "beforeDevCommand": "npm run web:dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run web:build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self' data:; connect-src ipc: http://ipc.localhost https://ipc.localhost wss://stream.binance.com:9443 wss://data-stream.binance.vision wss://stream.bybit.tr wss://stream.bybit.com"
+    },
+    "windows": [
+      {
+        "title": "Piyasa Pusula",
+        "width": 1440,
+        "height": 960,
+        "minWidth": 1100,
+        "minHeight": 740,
+        "resizable": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.ico"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ3ODEyNTgxQjRCN0MwRTYKUldUbXdMZTBnU1dCUitOZGEwdnZYV0dneWlLYUwxeHRiZ0gyU1I4THpBQkt5bVNFN2xrdU52N3MK",
+      "endpoints": [
+        "https://github.com/thecloudyy/Piyasa-Pusula/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101518" />
+    <title>Piyasa Pusula · Canlı Terminal</title>
+  </head>
+  <body>
+    <div class="terminal-shell">
+      <aside class="market-rail">
+        <a class="brand" href="#workspace" aria-label="Piyasa Pusula">
+          <span class="brand-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 17 5-5 3.5 3.5L20 8"/><path d="M14.5 8H20v5.5"/></svg></span>
+          <span class="brand-text"><strong>Piyasa</strong><small>Pusula</small></span>
+        </a>
+
+        <div class="rail-label">Piyasalar</div>
+        <div class="market-tabs" role="tablist" aria-label="Piyasa grupları">
+          <button class="market-tab active" data-group="all" role="tab" aria-selected="true">Hepsi</button>
+          <button class="market-tab" data-group="crypto" role="tab" aria-selected="false">Kripto</button>
+          <button class="market-tab" data-group="metals" role="tab" aria-selected="false">Maden</button>
+          <button class="market-tab" data-group="indices" role="tab" aria-selected="false">Endeks</button>
+          <button class="market-tab" data-group="bist" role="tab" aria-selected="false">BIST</button>
+        </div>
+
+        <label class="instrument-search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4 4"/></svg>
+          <input id="instrument-search" type="search" placeholder="Sembol ara" autocomplete="off" />
+          <kbd>/</kbd>
+        </label>
+        <p class="search-error" id="search-error" role="status" hidden></p>
+        <div class="market-list" id="market-list" aria-label="İzleme listesi"></div>
+
+        <div class="rail-bottom">
+          <div class="rail-feed"><span class="feed-indicator" id="rail-feed-indicator"></span><div><strong id="rail-feed-title">Akış bekleniyor</strong><small id="rail-feed-subtitle">Bir piyasa seç</small></div></div>
+          <button class="rail-settings" id="open-settings" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.3 2.8h3.4l.5 2a5.7 5.7 0 0 1 1.2.7l2-.5 1.7 3-1.5 1.4v1.4l1.5 1.4-1.7 3-2-.5a5.7 5.7 0 0 1-1.2.7l-.5 2H8.3l-.5-2a5.7 5.7 0 0 1-1.2-.7l-2 .5-1.7-3 1.5-1.4V9.4L2.9 8l1.7-3 2 .5a5.7 5.7 0 0 1 1.2-.7l.5-2Z"/><circle cx="10" cy="10" r="2.2"/></svg><span>AI bağlantısı</span><span class="settings-state" id="settings-state">Ayarlanmadı</span></button>
+          <div class="rail-credit">Fiyat verisi, borsanın herkese açık akışından gelir.</div>
+        </div>
+      </aside>
+
+      <main class="terminal-main" id="workspace">
+        <header class="topbar">
+          <div class="workspace-label"><span class="workspace-mark"></span><span>Gün içi terminal</span><span class="top-separator">/</span><span id="market-category-label">Canlı piyasa</span></div>
+          <div class="topbar-right">
+            <div class="market-status" id="market-status"><span class="status-dot"></span><span id="market-status-text">Akış kapalı</span></div>
+            <span class="market-session closed" id="market-session" aria-live="polite"><i></i><span>Piyasa durumu bekleniyor</span></span>
+            <button class="update-button" id="check-updates" type="button" title="Güncellemeleri denetle"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12v4h12v-4"/></svg><span id="update-button-label">Güncelle</span></button>
+            <button class="icon-button" id="refresh-market" type="button" title="Yeniden bağlan" aria-label="Yeniden bağlan"><svg viewBox="0 0 20 20"><path d="M16 8a6.2 6.2 0 0 0-10.9-2L3.5 7.5"/><path d="M3.5 3.9v3.6h3.6M4 12a6.2 6.2 0 0 0 10.9 2l1.6-1.5"/><path d="M16.5 16.1v-3.6h-3.6"/></svg></button>
+            <span class="top-divider"></span>
+            <span class="local-clock" id="local-clock">--:--:--</span>
+          </div>
+        </header>
+
+        <section class="instrument-bar" aria-label="Seçili piyasa">
+          <div class="instrument-identity">
+            <span class="instrument-icon" id="instrument-icon">Au</span>
+            <div><div class="instrument-name-line"><h1 id="instrument-symbol">XAUUSD</h1><span class="instrument-tag" id="instrument-tag">Spot</span></div><p id="instrument-name">Altın · spot ons</p></div>
+          </div>
+          <div class="instrument-quote"><strong id="last-price">—</strong><span id="quote-unit">USDT</span><span class="price-change flat" id="price-change">—</span></div>
+          <div class="instrument-meta"><span id="source-label">TradingView · FX_IDC:XAUUSD</span><span class="meta-separator"></span><span id="last-update">Canlı fiyat bekleniyor</span></div>
+        </section>
+
+        <div class="toolbar">
+          <div class="timeframes" role="group" aria-label="Mum aralığı">
+            <button data-interval="1m" class="active">1 dk</button>
+            <button data-interval="3m">3 dk</button>
+            <button data-interval="5m">5 dk</button>
+            <button data-interval="15m">15 dk</button>
+            <button data-interval="30m">30 dk</button>
+            <button data-interval="1h">1 sa</button>
+            <button data-interval="4h">4 sa</button>
+            <button data-interval="1d">1 gün</button>
+          </div>
+          <span class="toolbar-divider"></span>
+          <label class="select-wrap source-select-wrap"><span>Kaynak</span><select id="source-select" aria-label="Canlı veri kaynağı"><option value="bybit">Bybit · lineer</option><option value="binance">Binance · spot</option></select></label>
+          <label class="overlay-toggle"><input type="checkbox" id="ema-fast-toggle" checked /><span class="overlay-key ema-fast-key"></span><span>EMA 9</span></label>
+          <label class="overlay-toggle"><input type="checkbox" id="ema-slow-toggle" checked /><span class="overlay-key ema-slow-key"></span><span>EMA 21</span></label>
+          <button class="chart-fit" id="fit-chart" type="button" title="Grafiği sığdır"><svg viewBox="0 0 20 20"><path d="M7 3H3v4M13 3h4v4M3 13v4h4M17 13v4h-4"/><path d="M7 7 3 3m10 4 4-4M7 13l-4 4m10-4 4 4"/></svg></button>
+        </div>
+
+        <div class="content-grid">
+          <section class="chart-column">
+            <div class="chart-frame">
+              <div class="chart-topline"><span class="chart-title">Fiyat grafiği</span><span class="live-candle"><i></i><span id="candle-state">Canlı mum</span></span><span class="chart-spacer"></span><span class="chart-price-meta" id="chart-price-meta">O — &nbsp; Y — &nbsp; D — &nbsp; K —</span></div>
+              <div class="chart-area" id="chart-area">
+                <div id="price-chart" role="img" aria-label="Canlı fiyat mum grafiği"></div>
+                <div class="chart-empty" id="chart-empty"><span class="chart-empty-mark"><svg viewBox="0 0 24 24"><path d="M5 18V6m7 15V3m7 15V8"/><path d="M3 10h4m3 4h4m3-2h4"/></svg></span><strong>Canlı piyasa akışı bekleniyor</strong><span>Bir sembol seçtiğinde gün içi mumlar burada açılır.</span></div>
+              </div>
+              <div class="chart-footer"><div class="chart-legend"><span><i class="candle-up"></i>Yükseliş</span><span><i class="candle-down"></i>Düşüş</span><span><i class="volume-key"></i>Hacim</span></div><a class="chart-attribution" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Charting by TradingView</a><span class="chart-footnote" id="chart-footnote">Sadece son gün içi mumlar</span></div>
+            </div>
+
+            <div class="lower-strip">
+              <div class="strip-heading"><div><span class="eyebrow">Akış özeti</span><strong>Canlı göstergeler</strong></div><span class="strip-window" id="analysis-window">1 dakikalık mumlar</span></div>
+              <div class="indicator-strip">
+                <article class="indicator-cell"><span>RSI <small>14</small></span><strong id="rsi-value">—</strong><em id="rsi-state">Akış bekleniyor</em></article>
+                <article class="indicator-cell"><span>MACD <small>12 · 26 · 9</small></span><strong id="macd-value">—</strong><em id="macd-state">Akış bekleniyor</em></article>
+                <article class="indicator-cell"><span>EMA 9 / 21</span><strong id="ema-value">—</strong><em id="ema-state">Akış bekleniyor</em></article>
+                <article class="indicator-cell"><span>VWAP</span><strong id="vwap-value">—</strong><em id="vwap-state">Gün içi</em></article>
+                <article class="indicator-cell"><span>Hacim oranı</span><strong id="volume-ratio">—</strong><em id="volume-state">20 mum ortalaması</em></article>
+              </div>
+            </div>
+            <div class="market-note"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.8v.1"/></svg><span id="market-note">Fiyatlar ilgili kaynağın piyasa akışıdır; emir iletimi yapılmaz.</span></div>
+          </section>
+
+          <aside class="analysis-column">
+            <section class="analysis-card score-card">
+              <div class="card-heading"><div><span class="eyebrow">Veri tipi</span><h2>İşlem puanı</h2></div><span class="method-switch" role="tablist" aria-label="Analiz yöntemi"><button class="active" data-method="technical" role="tab" aria-selected="true">İndikatör</button><button data-method="ict" role="tab" aria-selected="false">ICT</button></span></div>
+              <div class="score-main" id="score-main"><div class="score-number-wrap"><strong id="score-number">—</strong><span>/ 100</span></div><span class="score-direction waiting" id="score-direction">Akış bekleniyor</span></div>
+              <div class="score-meter"><span id="score-meter-fill"></span></div>
+              <div class="score-meter-labels"><span>Zayıf</span><span>Güçlü</span></div>
+              <p class="score-explanation" id="score-explanation">Puan, bağlı canlı akıştan gelen son mumla güncellenir.</p>
+              <div class="confluence-list" id="confluence-list"><div class="confluence-empty">Analiz için canlı mum bekleniyor.</div></div>
+              <div class="card-divider"></div>
+              <label class="horizon-control"><span>Vade</span><select id="horizon-select"><option value="scalp">Scalp · 1–5 dk</option><option value="short">Kısa vadeli · 5–30 dk</option><option value="intraday" selected>Gün içi · 30–120 dk</option><option value="long">Uzun vadeli · 2–8 sa</option><option value="swing">Swing · 1–5 gün</option></select></label>
+              <div class="score-disclaimer">Sinyaller otomatik emir göndermez. Kaldıraçlı ürünlerde risk yüksektir.</div>
+            </section>
+
+            <section class="analysis-card ai-card">
+              <div class="card-heading"><div><span class="eyebrow">Canlı veriye bağlı</span><h2>AI analizi</h2></div><button class="ai-settings-shortcut" id="open-settings-inline" type="button" aria-label="AI API anahtarını ayarla"><svg viewBox="0 0 20 20"><path d="M8.3 2.8h3.4l.5 2a5.7 5.7 0 0 1 1.2.7l2-.5 1.7 3-1.5 1.4v1.4l1.5 1.4-1.7 3-2-.5a5.7 5.7 0 0 1-1.2.7l-.5 2H8.3l-.5-2a5.7 5.7 0 0 1-1.2-.7l-2 .5-1.7-3 1.5-1.4V9.4L2.9 8l1.7-3 2 .5a5.7 5.7 0 0 1 1.2-.7l.5-2Z"/><circle cx="10" cy="10" r="2.2"/></svg></button></div>
+              <label class="model-picker"><span>Model</span><select id="ai-model"></select></label>
+              <button class="ai-run" id="run-ai" type="button" disabled><span class="ai-run-icon"><svg viewBox="0 0 20 20"><path d="M10 2.5v4m0 7v4m7.5-7.5h-4m-7 0h-4m10.8-5.3-2.8 2.8m-5 5-2.8 2.8m10.6 0-2.8-2.8m-5-5-2.8-2.8"/><circle cx="10" cy="10" r="2"/></svg></span><span>Canlı grafiği yorumla</span></button>
+              <div class="ai-response" id="ai-response"><span class="ai-response-placeholder">Akış bağlandığında seçili model son fiyatı ve göstergeleri yorumlayabilir.</span></div>
+              <div class="ai-privacy">Fiyat ve gösterge özeti seçtiğin AI sağlayıcısına gönderilir.</div>
+            </section>
+          </aside>
+        </div>
+
+        <footer class="terminal-footer"><span><i class="footer-dot" id="footer-dot"></i><span id="footer-connection">Bağlantı yok</span></span><span id="footer-source">Kaynak seçilmedi</span><span class="footer-spacer"></span><span id="footer-feed-time">—</span><span class="footer-tz">Europe/Istanbul</span></footer>
+      </main>
+    </div>
+
+    <dialog class="settings-dialog" id="settings-dialog">
+      <form method="dialog" class="dialog-top">
+        <div><span class="eyebrow">Ayarlar</span><h2>Piyasa Pusula Ayarları</h2></div>
+        <button class="dialog-close" value="close" aria-label="Kapat"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </form>
+      <div class="dialog-tabs" role="tablist" aria-label="Ayar kategorileri">
+        <button class="dialog-tab active" data-tab="ai" role="tab" aria-selected="true">AI ve analiz</button>
+        <button class="dialog-tab" data-tab="market" role="tab" aria-selected="false">Piyasa verisi</button>
+        <button class="dialog-tab" data-tab="appearance" role="tab" aria-selected="false">Görünüm</button>
+        <button class="dialog-tab" data-tab="about" role="tab" aria-selected="false">Hakkında</button>
+      </div>
+      <div class="dialog-content">
+        <div class="tab-panel active" id="tab-ai" role="tabpanel" aria-labelledby="tab-ai">
+          <div class="settings-section">
+            <h3>API Bağlantısı</h3>
+            <p class="settings-desc">API anahtarı Windows Kimlik Bilgisi Yöneticisi’nde şifreli olarak saklanır.</p>
+            <label class="key-label" for="api-key">OpenAI uyumlu API anahtarı</label>
+            <div class="key-entry"><input id="api-key" type="password" autocomplete="new-password" placeholder="Yeni veya yenilenmiş anahtarı gir"/><button type="button" id="toggle-key" aria-label="Anahtarı göster/gizle"><svg viewBox="0 0 20 20"><path d="M2.5 10s2.7-5 7.5-5 7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5Z"/><circle cx="10" cy="10" r="2"/></svg></button></div>
+            <div class="key-state" id="key-state"><span class="status-dot"></span><span>Henüz kaydedilmedi</span></div>
+            <div class="dialog-actions"><button class="secondary-button" id="remove-key" type="button">Anahtarı Sil</button><button class="secondary-button" id="test-ai-connection" type="button">Bağlantıyı Test Et</button><button class="primary-button" id="save-key" type="button">Kaydet</button></div>
+          </div>
+          <div class="settings-section">
+            <h3>Model Seçimi</h3>
+            <p class="settings-desc">Analiz için kullanılacak AI modelini seçin. Modeller sağlayıcıdan dinamik olarak yüklenir.</p>
+            <label class="select-wrap"><span>Model</span><select id="ai-model-settings" aria-label="AI modeli seçin"></select></label>
+            <div class="model-info" id="model-info"></div>
+            <label class="select-wrap"><span>Uç Nokta</span><select id="ai-endpoint" aria-label="API uç noktası"><option value="https://gpt.crax.lol/v1" selected>https://gpt.crax.lol/v1 (OpenAI uyumlu)</option></select></label>
+            <p class="settings-hint">Uç nokta şu an için sabittir. Gelecekte özelleştirilebilir.</p>
+          </div>
+          <div class="settings-section">
+            <h3>Analiz Tercihleri</h3>
+            <label class="select-wrap"><span>Varsayılan analiz yöntemi</span><select id="default-method" aria-label="Varsayılan analiz yöntemi"><option value="technical">Teknik İndikatörler</option><option value="ict">ICT (Smart Money)</option></select></label>
+            <label class="select-wrap"><span>Varsayılan vade</span><select id="default-horizon" aria-label="Varsayılan analiz vadesi"><option value="scalp">Scalp · 1–5 dk</option><option value="short">Kısa Vadeli · 5–30 dk</option><option value="intraday" selected>Gün İçi · 30–120 dk</option><option value="long">Uzun Vadeli · 2–8 sa</option><option value="swing">Swing · 1–5 gün</option></select></label>
+          </div>
+        </div>
+        <div class="tab-panel" id="tab-market" role="tabpanel" aria-labelledby="tab-market">
+          <div class="settings-section">
+            <h3>Veri Kaynakları</h3>
+            <label class="select-wrap"><span>Kripto varsayılan kaynağı</span><select id="default-crypto-source" aria-label="Kripto varsayılan kaynağı"><option value="bybit">Bybit · lineer sözleşmeler</option><option value="binance">Binance · spot</option></select></label>
+            <p class="settings-hint">BIST ve endeksler her zaman Yahoo Finance’ten gecikmeli okunur; o kaynaklarda canlı sinyal ve AI analizi kapalıdır.</p>
+          </div>
+          <div class="settings-section">
+            <h3>Yenileme Ayarları</h3>
+            <label class="select-wrap"><span>Yahoo veri yenileme aralığı</span><select id="yahoo-refresh" aria-label="Yahoo yenileme aralığı"><option value="30000">30 saniye</option><option value="60000" selected>60 saniye</option><option value="120000">2 dakika</option><option value="300000">5 dakika</option></select></label>
+            <label class="select-wrap"><span>Canlı akış zaman aşımı</span><select id="live-timeout" aria-label="Canlı akış zaman aşımı"><option value="30000">30 saniye</option><option value="60000" selected>60 saniye</option><option value="120000">2 dakika</option></select></label>
+            <p class="settings-hint">Zaman aşımı dolduğunda canlı puan durdurulur ve yeniden bağlanma denenir.</p>
+          </div>
+          <div class="settings-section">
+            <h3>Özel Sembol Ekle</h3>
+            <p class="settings-desc">İzleme listesine manuel sembol ekleyin (Binance/Bybit formatında).</p>
+            <div class="custom-symbol-form">
+              <div class="form-row">
+                <label class="key-label" for="custom-symbol">Sembol (örn: BTCUSDT, ETHUSDT)</label>
+                <input id="custom-symbol" type="text" placeholder="BTCUSDT" autocomplete="off"/>
+              </div>
+              <div class="form-row">
+                <label class="key-label" for="custom-name">Görünen ad</label>
+                <input id="custom-name" type="text" placeholder="Bitcoin" autocomplete="off"/>
+              </div>
+              <div class="form-row">
+                <label class="key-label" for="custom-group">Grup</label>
+                <select id="custom-group"><option value="crypto">Kripto</option><option value="metals">Madenler</option></select>
+              </div>
+              <button class="primary-button" id="add-custom-symbol" type="button">Ekle</button>
+            </div>
+          </div>
+        </div>
+        <div class="tab-panel" id="tab-appearance" role="tabpanel" aria-labelledby="tab-appearance">
+          <div class="settings-section">
+            <h3>Tema</h3>
+            <label class="select-wrap"><span>Renk teması</span><select id="theme-select" aria-label="Renk teması"><option value="dark" selected>Koyu (varsayılan)</option><option value="light">Açık</option><option value="system">Sistem tercihi</option></select></label>
+          </div>
+          <div class="settings-section">
+            <h3>Grafik Ayarları</h3>
+            <label class="checkbox-wrap"><input type="checkbox" id="show-volume" checked/><span>Hacim grafiğini göster</span></label>
+            <label class="checkbox-wrap"><input type="checkbox" id="show-ema-fast" checked/><span>EMA 9 (hızlı) göster</span></label>
+            <label class="checkbox-wrap"><input type="checkbox" id="show-ema-slow" checked/><span>EMA 21 (yavaş) göster</span></label>
+            <label class="checkbox-wrap"><input type="checkbox" id="show-grid" checked/><span>Izgara çizgilerini göster</span></label>
+            <label class="select-wrap"><span>Mum rengi</span><select id="candle-colors" aria-label="Mum renk şeması"><option value="default" selected>Varsayılan (Yeşil/Kırmızı)</option><option value="blue-red">Mavi/Kırmızı</option><option value="green-red-traditional">Yeşil/Kırmızı (Geleneksel)</option></select></label>
+          </div>
+          <div class="settings-section">
+            <h3>Bölge</h3>
+            <p class="settings-desc">Saatler Europe/Istanbul (UTC+3) saat diliminde gösterilir.</p>
+          </div>
+        </div>
+        <div class="tab-panel" id="tab-about" role="tabpanel" aria-labelledby="tab-about">
+          <div class="settings-section">
+            <h3>Piyasa Pusula</h3>
+            <p class="settings-desc">Sürüm 0.3.0 · Masaüstü piyasa terminali</p>
+            <div class="about-links">
+              <a href="https://github.com/thecloudyy/Piyasa-Pusula" target="_blank" rel="noreferrer">GitHub Deposu</a>
+              <a href="https://github.com/thecloudyy/Piyasa-Pusula/releases" target="_blank" rel="noreferrer">Sürüm Notları</a>
+              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts</a>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h3>Veri Sağlayıcıları</h3>
+            <ul class="provider-list">
+              <li><strong>Binance Spot:</strong> Kripto anlık fiyat ve mum verisi (WebSocket + REST)</li>
+              <li><strong>Bybit Linear:</strong> Kripto ve emtia (XAUUSDT, XAGUSDT) lineer sözleşmeler</li>
+              <li><strong>Yahoo Finance:</strong> BIST hisseleri ve global endeksler (gecikmeli, 60 sn yenileme)</li>
+            </ul>
+          </div>
+          <div class="settings-section">
+            <h3>Yasal Uyarı</h3>
+            <p class="settings-desc">Bu uygulama sadece piyasa verisi görüntüleme ve analiz amaçlıdır. Emri iletmez, yatırım tavsiyesi vermez. Gösterilen puanlar (0-100) sadece gösterge confluence’ini yansıtır, kazanç garantisi değildir. Kaldıraçlı işlemler yüksek risk içerir.</p>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="settings-dialog update-dialog" id="update-dialog" aria-labelledby="update-dialog-title">
+      <div class="dialog-top"><div><span class="eyebrow">GitHub güncelleyicisi</span><h2 id="update-dialog-title">Uygulama güncellemesi</h2></div><button class="dialog-close" id="close-update-dialog" type="button" aria-label="Kapat"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div>
+      <div class="dialog-content">
+        <p id="update-message" aria-live="polite">Güncelleme denetleniyor…</p>
+        <div class="update-version" id="update-version"></div>
+        <pre class="update-notes" id="update-notes"></pre>
+        <div class="dialog-actions"><button class="secondary-button" id="later-update" type="button">Daha sonra</button><button class="primary-button" id="install-update" type="button" hidden>İndir ve kur</button></div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
