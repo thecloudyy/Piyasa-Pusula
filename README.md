@@ -34,7 +34,7 @@ Ayarlar penceresinden uyumlu API anahtarını uygulamanın Windows Kimlik Bilgis
 
 `.github/workflows/release.yml`, `v*` etiketleri gönderildiğinde Windows yükleyicisini derler, imzalı updater dosyalarını üretir ve GitHub Release'e `latest.json` ile yükler. Tauri updater imza doğrulamasını zorunlu tutar.
 
-İlk release öncesinde GitHub deposunun **Settings → Secrets and variables → Actions** bölümüne `TAURI_SIGNING_PRIVATE_KEY` adlı Actions secret ekleyin. Yerel imza anahtarı `C:\Users\user\.tauri\piyasa-pusula.key` konumunda oluşturulur; dosyayı repoya eklemeyin veya paylaşmayın. Anahtar içeriğini secret alanına girin. Anahtarı kaybederseniz mevcut kurulumlara güncelleme imzalayamazsınız. Sonra kaynak koduyla birlikte `v0.3.0` etiketi gönderin; workflow Release ve `latest.json` dosyasını oluşturur. İmza public key'i uygulama yapılandırmasında yer alır.
+İlk release öncesinde GitHub deposunun **Settings → Secrets and variables → Actions** bölümüne `TAURI_SIGNING_PRIVATE_KEY` adlı Actions secret ekleyin. Yerel imza anahtarı `C:\Users\user\.tauri\piyasa-pusula.key` konumunda oluşturulur; dosyayı repoya eklemeyin veya paylaşmayın. Anahtar içeriğini secret alanına girin. Anahtarı kaybederseniz mevcut kurulumlara güncelleme imzalayamazsınız. Sonra kaynak koduyla birlikte `v1.0.0` etiketi gönderin; workflow Release ve `latest.json` dosyasını oluşturur. İmza public key'i uygulama yapılandırmasında yer alır.
 
 ## Geliştirme ve derleme
 

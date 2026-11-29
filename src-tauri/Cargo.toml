@@ -1,6 +1,6 @@
 [package]
 name = "piyasa-pusula"
-version = "0.3.0"
+version = "1.0.0"
 description = "BIST indikatör ve sinyal takip uygulaması"
 authors = ["Piyasa Pusula"]
 edition = "2021"
