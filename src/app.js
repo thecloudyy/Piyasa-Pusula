@@ -551,9 +551,16 @@ function renderMarketList() {
     return;
   }
 
+  // A watchlist, not a catalogue: two rows per group fits every group on screen
+  // without scrolling, and the search box reaches the rest.
   for (const group of ['crypto', 'metals', 'indices', 'bist']) {
-    const entries = markets.filter((market) => market.group === group && inGroup(market));
+    let entries = markets.filter((market) => market.group === group && inGroup(market));
     if (!entries.length) continue;
+    if (entries.length > 2) {
+      const active = entries.find((market) => market.symbol === state.symbol);
+      entries = entries.slice(0, 2);
+      if (active && !entries.includes(active)) entries[1] = active;
+    }
     const section = document.createElement('section');
     section.className = 'market-group';
     const heading = document.createElement('div');

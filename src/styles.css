@@ -182,7 +182,7 @@ h1, h2, h3, p { margin: 0; }
   scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
 }
-.market-group + .market-group { margin-top: 16px; }
+.market-group + .market-group { margin-top: 12px; }
 .market-group-title {
   display: flex;
   align-items: baseline;
