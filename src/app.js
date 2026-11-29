@@ -114,6 +114,7 @@ const state = {
   aiKeyStored: false,
   aiModels: [],
   aiBusy: false,
+  backtestBusy: false,
   pendingUpdate: null,
   lastAnalysis: null,
   prices: new Map(),
@@ -444,6 +445,7 @@ function renderInstrument(market) {
   ui.chartFootnote.textContent = isYahoo ? `Yahoo · gecikmeli · ${intervalLabels[state.interval]}` : `Gün içi · ${intervalLabels[state.interval]}`;
   renderMarketSession(market);
   renderMarketList();
+  renderBacktestMemory();
 }
 
 function marketVenue(market) {
@@ -1306,6 +1308,364 @@ function findOrderBlock(bars, direction) {
   return null;
 }
 
+/* ── Geri test ─────────────────────────────────────────────
+   Replays historical bars one by one: a setup only sees the bars that came
+   before it, then the trade is walked forward against a fixed ATR stop and a
+   fixed reward multiple. Every system pays the same costs, so the ranking is
+   about the setup, not about tuning. */
+const backtestSettings = { limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10 };
+
+function atrSeries(bars, period) {
+  const result = Array(bars.length).fill(null);
+  if (bars.length < period) return result;
+  const ranges = bars.map((bar, index) => {
+    if (!index) return bar.high - bar.low;
+    const previous = bars[index - 1].close;
+    return Math.max(bar.high - bar.low, Math.abs(bar.high - previous), Math.abs(bar.low - previous));
+  });
+  let sum = 0;
+  for (let index = 0; index < bars.length; index++) {
+    sum += ranges[index];
+    if (index >= period) sum -= ranges[index - period];
+    if (index >= period - 1) result[index] = sum / period;
+  }
+  return result;
+}
+
+function backtestContext(bars) {
+  const closes = bars.map((bar) => bar.close);
+  const ema9 = emaArray(closes, 9);
+  const ema12 = emaArray(closes, 12);
+  const ema21 = emaArray(closes, 21);
+  const ema26 = emaArray(closes, 26);
+  const macd = closes.map((_, index) => Number.isFinite(ema12[index]) && Number.isFinite(ema26[index]) ? ema12[index] - ema26[index] : null);
+  const signal = emaArray(macd, 9);
+  const histogram = macd.map((value, index) => Number.isFinite(value) && Number.isFinite(signal[index]) ? value - signal[index] : null);
+  const rollHigh = [];
+  const rollLow = [];
+  for (let index = 0; index < bars.length; index++) {
+    const part = bars.slice(Math.max(0, index - 20), index);
+    rollHigh.push(part.length ? Math.max(...part.map((bar) => bar.high)) : null);
+    rollLow.push(part.length ? Math.min(...part.map((bar) => bar.low)) : null);
+  }
+  return { bars, ema9, ema21, histogram, rsi: rsiSeries(closes, 14), vwap: sessionVwap(bars), atr: atrSeries(bars, backtestSettings.atrPeriod), rollHigh, rollLow };
+}
+
+function lastBlock(bars, index, direction) {
+  for (let probe = index - 1; probe >= Math.max(0, index - 10); probe--) {
+    const bearish = bars[probe].close < bars[probe].open;
+    if ((direction === 'up' && bearish) || (direction === 'down' && !bearish)) {
+      return { low: bars[probe].low, high: bars[probe].high };
+    }
+  }
+  return null;
+}
+
+const backtestSystems = [
+  {
+    id: 'fvg',
+    name: 'FVG',
+    detail: 'Dengesizlik + geri çekilme',
+    signal: ({ bars }, index) => {
+      for (let probe = index - 1; probe >= Math.max(2, index - 10); probe--) {
+        const earlier = bars[probe - 2];
+        const later = bars[probe];
+        if (earlier.high < later.low && bars[index].low <= later.low && bars[index].close > earlier.high) return 'up';
+        if (earlier.low > later.high && bars[index].high >= later.high && bars[index].close < earlier.low) return 'down';
+      }
+      return null;
+    },
+  },
+  {
+    id: 'ob',
+    name: 'Order block',
+    detail: 'Yapı kırılımı sonrası blok testi',
+    signal: ({ bars, rollHigh, rollLow }, index) => {
+      for (let probe = index - 1; probe >= Math.max(2, index - 14); probe--) {
+        const high = rollHigh[probe];
+        const low = rollLow[probe];
+        if (high === null || low === null) continue;
+        if (bars[probe].close > high) {
+          const block = lastBlock(bars, probe, 'up');
+          if (block && bars[index].low <= block.high && bars[index].close >= block.low) return 'up';
+        } else if (bars[probe].close < low) {
+          const block = lastBlock(bars, probe, 'down');
+          if (block && bars[index].high >= block.low && bars[index].close <= block.high) return 'down';
+        }
+      }
+      return null;
+    },
+  },
+  {
+    id: 'sd',
+    name: 'Arz / talep',
+    detail: 'Darbeli hareketin tabanı',
+    signal: ({ bars, atr }, index) => {
+      const impulse = bars[index - 1];
+      const base = bars[index - 2];
+      if (!impulse || !base || !Number.isFinite(atr[index - 1])) return null;
+      if (Math.abs(impulse.close - impulse.open) < atr[index - 1] * 1.5) return null;
+      const up = impulse.close > impulse.open;
+      if (up && bars[index].low <= base.high && bars[index].close > base.low) return 'up';
+      if (!up && bars[index].high >= base.low && bars[index].close < base.high) return 'down';
+      return null;
+    },
+  },
+  {
+    id: 'ema',
+    name: 'EMA 9 / 21',
+    detail: 'Kesişim',
+    signal: ({ ema9, ema21 }, index) => {
+      const fast = ema9[index], slow = ema21[index], fastBefore = ema9[index - 1], slowBefore = ema21[index - 1];
+      if (![fast, slow, fastBefore, slowBefore].every(Number.isFinite)) return null;
+      if (fastBefore <= slowBefore && fast > slow) return 'up';
+      if (fastBefore >= slowBefore && fast < slow) return 'down';
+      return null;
+    },
+  },
+  {
+    id: 'rsi',
+    name: 'RSI 14',
+    detail: 'Aşırı bölgeden dönüş',
+    signal: ({ rsi }, index) => {
+      const now = rsi[index], before = rsi[index - 1];
+      if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+      if (before < 30 && now >= 30) return 'up';
+      if (before > 70 && now <= 70) return 'down';
+      return null;
+    },
+  },
+  {
+    id: 'macd',
+    name: 'MACD',
+    detail: 'Histogram sıfır kesişimi',
+    signal: ({ histogram }, index) => {
+      const now = histogram[index], before = histogram[index - 1];
+      if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+      if (before < 0 && now >= 0) return 'up';
+      if (before > 0 && now <= 0) return 'down';
+      return null;
+    },
+  },
+  {
+    id: 'vwap',
+    name: 'VWAP',
+    detail: 'Gün içi geri kazanım',
+    signal: ({ bars, vwap }, index) => {
+      const now = vwap[index], before = vwap[index - 1];
+      if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+      if (bars[index - 1].close < before && bars[index].close > now) return 'up';
+      if (bars[index - 1].close > before && bars[index].close < now) return 'down';
+      return null;
+    },
+  },
+];
+
+function simulateTrades(context, system) {
+  const { bars, atr } = context;
+  const settings = backtestSettings;
+  const trades = [];
+  for (let index = settings.warmup; index < bars.length - 2; index++) {
+    if (!Number.isFinite(atr[index]) || atr[index] <= 0) continue;
+    const direction = system.signal(context, index);
+    if (!direction) continue;
+    const entry = bars[index].close;
+    const risk = atr[index] * settings.stopAtr;
+    const stop = direction === 'up' ? entry - risk : entry + risk;
+    const target = direction === 'up' ? entry + risk * settings.rewardRatio : entry - risk * settings.rewardRatio;
+    let outcome = null;
+    let exit = index;
+    const last = Math.min(bars.length - 1, index + settings.maxHold);
+    for (let probe = index + 1; probe <= last; probe++) {
+      exit = probe;
+      const bar = bars[probe];
+      // The stop is checked first: when a bar covers both levels the trade counts as a loss.
+      if (direction === 'up' ? bar.low <= stop : bar.high >= stop) { outcome = -1; break; }
+      if (direction === 'up' ? bar.high >= target : bar.low <= target) { outcome = settings.rewardRatio; break; }
+    }
+    if (outcome === null) {
+      const move = direction === 'up' ? bars[exit].close - entry : entry - bars[exit].close;
+      outcome = Math.max(-1, Math.min(settings.rewardRatio, move / risk));
+    }
+    trades.push({ direction, entry, result: outcome, openTime: bars[index].time, closeTime: bars[exit].time });
+    index = exit;
+  }
+  return trades;
+}
+
+function summarizeTrades(trades) {
+  const count = trades.length;
+  if (!count) return { count: 0, winRate: 0, avgR: 0, totalR: 0, profitFactor: 0 };
+  let wins = 0, grossWin = 0, grossLoss = 0, totalR = 0;
+  for (const trade of trades) {
+    totalR += trade.result;
+    if (trade.result > 0) { wins += 1; grossWin += trade.result; } else grossLoss += Math.abs(trade.result);
+  }
+  return {
+    count,
+    winRate: (wins / count) * 100,
+    avgR: totalR / count,
+    totalR,
+    profitFactor: grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : 0,
+  };
+}
+
+async function fetchBacktestHistory(limit) {
+  const market = selectedMarket();
+  if (!market) return [];
+  if (state.source === 'yahoo') return state.candles.slice();
+  const chartSymbol = state.source === 'tv' ? state.socketSymbol || market.chartSymbol || market.symbol : market.symbol;
+  const venue = state.source === 'tv' ? 'bybit' : state.source;
+  if (invoke) {
+    const rows = await invoke('fetch_history', { source: venue, symbol: escapeSymbol(chartSymbol), interval: state.interval, limit });
+    return rows.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+  }
+  // The browser fallback mirrors the desktop command: one response holds 1000
+  // bars, so walk back with the end cursor until the depth is reached.
+  const collect = async (fetchPage) => {
+    let collected = [];
+    let end = null;
+    let oldestSeen = Number.POSITIVE_INFINITY;
+    for (let page = 0; page < 6 && collected.length < limit; page++) {
+      const batch = await fetchPage(end);
+      if (!batch.length) break;
+      const oldest = batch[0].time;
+      if (oldest >= oldestSeen) break;
+      oldestSeen = oldest;
+      collected = batch.concat(collected);
+      end = oldest * 1000 - 1;
+    }
+    return collected.slice(-limit);
+  };
+  if (venue === 'binance') {
+    return collect(async (end) => {
+      const window = end ? `&endTime=${end}` : '';
+      const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${chartSymbol}&interval=${state.interval}&limit=1000${window}`);
+      if (!response.ok) throw new Error(`Binance ${response.status}`);
+      const rows = await response.json();
+      return rows.map((row) => normalizeCandle({ time: Number(row[0]) / 1000, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] }));
+    });
+  }
+  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' };
+  if (!map[state.interval]) throw new Error('Bu mum aralığında geri test için geçmiş yok.');
+  return collect(async (end) => {
+    const window = end ? `&end=${end}` : '';
+    const response = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${chartSymbol}&interval=${map[state.interval]}&limit=1000${window}`);
+    if (!response.ok) throw new Error(`Bybit ${response.status}`);
+    const body = await response.json();
+    const rows = body?.result?.list || [];
+    return rows.map((row) => normalizeCandle({ time: Number(row[0]) / 1000, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] })).reverse();
+  });
+}
+
+async function runBacktest() {
+  if (state.backtestBusy) return;
+  const button = document.querySelector('#run-backtest');
+  const summary = document.querySelector('#backtest-summary');
+  const table = document.querySelector('#backtest-table');
+  state.backtestBusy = true;
+  button.disabled = true;
+  button.textContent = 'Geçmiş oynatılıyor…';
+  summary.textContent = 'Geçmiş mumlar isteniyor…';
+  table.replaceChildren();
+  document.querySelector('#backtest-best').textContent = '';
+  try {
+    const bars = await fetchBacktestHistory(backtestSettings.limit);
+    if (bars.length < backtestSettings.warmup + 30) throw new Error(`Geri test için yeterli mum yok (${bars.length} mum).`);
+    const context = backtestContext(bars);
+    const results = backtestSystems
+      .map((system) => {
+        const stats = summarizeTrades(simulateTrades(context, system));
+        return { ...system, stats, score: stats.avgR * Math.min(1, stats.count / 30) };
+      })
+      .sort((a, b) => b.score - a.score);
+    renderBacktest(results, bars);
+    rememberBacktest(results, bars);
+  } catch (error) {
+    summary.textContent = String(error?.message || error || 'Geri test çalışmadı.');
+  } finally {
+    state.backtestBusy = false;
+    button.disabled = false;
+    button.textContent = 'Geçmişi test et';
+  }
+}
+
+function renderBacktest(results, bars) {
+  const summary = document.querySelector('#backtest-summary');
+  const table = document.querySelector('#backtest-table');
+  const days = Math.max(1, Math.round((bars.at(-1).time - bars[0].time) / 86400));
+  const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0) || results[0];
+  summary.textContent = `${state.symbol.replace('.IS', '')} · ${intervalLabels[state.interval]} · ${bars.length} mum · ${days} gün`;
+  table.replaceChildren();
+  for (const result of results) {
+    const row = document.createElement('tr');
+    if (result === best) row.classList.add('best');
+    if (result.stats.count < backtestSettings.minTrades) row.classList.add('thin');
+
+    const name = document.createElement('td');
+    name.className = 'backtest-name';
+    const title = document.createElement('strong');
+    title.textContent = result.name;
+    const detail = document.createElement('small');
+    detail.textContent = result.detail;
+    name.append(title, detail);
+
+    const trades = document.createElement('td');
+    trades.textContent = String(result.stats.count);
+
+    const win = document.createElement('td');
+    win.textContent = result.stats.count ? `%${fmt(result.stats.winRate, 0)}` : '—';
+
+    const average = document.createElement('td');
+    average.className = result.stats.avgR > 0 ? 'up' : result.stats.avgR < 0 ? 'down' : '';
+    average.textContent = result.stats.count ? `${result.stats.avgR >= 0 ? '+' : ''}${fmt(result.stats.avgR, 2)}R` : '—';
+
+    const factor = document.createElement('td');
+    factor.textContent = result.stats.count
+      ? Number.isFinite(result.stats.profitFactor) ? fmt(result.stats.profitFactor, 2) : '∞'
+      : '—';
+
+    row.append(name, trades, win, average, factor);
+    table.append(row);
+  }
+  document.querySelector('#backtest-best').textContent = best.stats.count
+    ? `En etkili: ${best.name} · ${best.stats.count} işlemde %${fmt(best.stats.winRate, 0)} isabet, işlem başına ${best.stats.avgR >= 0 ? '+' : ''}${fmt(best.stats.avgR, 2)}R, toplam ${best.stats.totalR >= 0 ? '+' : ''}${fmt(best.stats.totalR, 1)}R.`
+    : 'Bu aralıkta hiçbir sistem sinyal üretmedi.';
+}
+
+function rememberBacktest(results, bars) {
+  try {
+    const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0);
+    const store = JSON.parse(localStorage.getItem('piyasa:backtest') || '{}');
+    store[`${state.symbol}|${state.interval}`] = {
+      best: best ? best.name : null,
+      avgR: best ? Number(best.stats.avgR.toFixed(3)) : null,
+      trades: best ? best.stats.count : 0,
+      candles: bars.length,
+      at: Date.now(),
+    };
+    localStorage.setItem('piyasa:backtest', JSON.stringify(store));
+    renderBacktestMemory();
+  } catch {
+    /* the stored profile is a convenience, not a requirement */
+  }
+}
+
+function renderBacktestMemory() {
+  const element = document.querySelector('#backtest-memory');
+  if (!element || !state.symbol) return;
+  let entry = null;
+  try {
+    const store = JSON.parse(localStorage.getItem('piyasa:backtest') || '{}');
+    entry = store[`${state.symbol}|${state.interval}`] || null;
+  } catch {
+    entry = null;
+  }
+  element.textContent = entry?.best
+    ? `Kayıtlı sonuç: ${entry.best} · ${entry.trades} işlem · ${entry.avgR >= 0 ? '+' : ''}${fmt(entry.avgR, 2)}R · ${entry.candles} mum`
+    : 'Bu sembol için henüz kayıt yok.';
+}
+
 function renderConfluences(factors) {
   ui.confluences.replaceChildren();
   for (const factor of factors) {
@@ -1661,6 +2021,12 @@ function registerEvents() {
     showSearchError('');
     renderMarketList();
   });
+  document.querySelector('#open-backtest')?.addEventListener('click', () => {
+    renderBacktestMemory();
+    const dialog = document.querySelector('#backtest-dialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+  document.querySelector('#run-backtest')?.addEventListener('click', () => void runBacktest());
   document.addEventListener('keydown', (event) => {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target?.tagName);
     const commandKey = (event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'k';

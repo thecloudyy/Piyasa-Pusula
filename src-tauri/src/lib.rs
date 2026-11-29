@@ -227,11 +227,12 @@ fn ai_key_is_configured() -> Result<bool, String> {
     }
 }
 
-#[tauri::command]
-async fn fetch_intraday_candles(
-    source: String,
-    symbol: String,
-    interval: String,
+async fn fetch_kline_batch(
+    source: &str,
+    symbol: &str,
+    interval: &str,
+    limit: u32,
+    end_ms: Option<i64>,
 ) -> Result<Vec<RealtimeCandle>, String> {
     let source = source.to_lowercase();
     let symbol = symbol.trim().to_uppercase();
@@ -245,10 +246,8 @@ async fn fetch_intraday_candles(
         return Err("Borsa sembolü geçersiz.".to_string());
     }
 
-    let interval = match (source.as_str(), interval.as_str()) {
-        ("binance", "1m" | "3m" | "5m" | "15m" | "30m" | "1h" | "4h") => {
-            interval.as_str()
-        }
+    let interval = match (source.as_str(), interval) {
+        ("binance", "1m" | "3m" | "5m" | "15m" | "30m" | "1h" | "4h") => interval,
         ("bybit", "1m") => "1",
         ("bybit", "3m") => "3",
         ("bybit", "5m") => "5",
@@ -260,9 +259,11 @@ async fn fetch_intraday_candles(
     };
 
     let url = if source == "binance" {
-        format!("https://api.binance.com/api/v3/klines?symbol={symbol}&interval={interval}&limit=180")
+        let window = end_ms.map(|end| format!("&endTime={end}")).unwrap_or_default();
+        format!("https://api.binance.com/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}{window}")
     } else {
-        format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval={interval}&limit=180")
+        let window = end_ms.map(|end| format!("&end={end}")).unwrap_or_default();
+        format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval={interval}&limit={limit}{window}")
     };
     let response = reqwest::Client::builder()
         .user_agent("PiyasaPusula/0.2")
@@ -328,6 +329,54 @@ async fn fetch_intraday_candles(
         return Err(format!("{symbol} için gün içi mum verisi bulunamadı."));
     }
     Ok(candles)
+}
+
+#[tauri::command]
+async fn fetch_intraday_candles(
+    source: String,
+    symbol: String,
+    interval: String,
+) -> Result<Vec<RealtimeCandle>, String> {
+    fetch_kline_batch(&source, &symbol, &interval, 180, None).await
+}
+
+/// Longer history for the backtest. One request returns at most 1000 bars, so
+/// walk backwards with the provider's end cursor until the requested depth is
+/// reached (or the venue runs out of history).
+#[tauri::command]
+async fn fetch_history(
+    source: String,
+    symbol: String,
+    interval: String,
+    limit: u32,
+) -> Result<Vec<RealtimeCandle>, String> {
+    let want = limit.clamp(120, 6000) as usize;
+    let mut collected: Vec<RealtimeCandle> = Vec::new();
+    let mut end: Option<i64> = None;
+    let mut oldest_seen = i64::MAX;
+    for _ in 0..6 {
+        if collected.len() >= want {
+            break;
+        }
+        let page = fetch_kline_batch(&source, &symbol, &interval, 1000, end).await?;
+        let Some(oldest) = page.first().map(|candle| candle.time) else {
+            break;
+        };
+        if oldest >= oldest_seen {
+            break;
+        }
+        oldest_seen = oldest;
+        collected.extend(page);
+        collected.sort_by_key(|candle| candle.time);
+        collected.dedup_by_key(|candle| candle.time);
+        end = Some(oldest * 1000 - 1);
+    }
+    if collected.is_empty() {
+        return Err("Geçmiş mum verisi boş döndü.".to_string());
+    }
+    let drop = collected.len().saturating_sub(want);
+    collected.drain(..drop);
+    Ok(collected)
 }
 
 /// Reads the same quote the TradingView symbol page shows. TradingView's public
@@ -1120,6 +1169,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fetch_market_data,
             fetch_intraday_candles,
+            fetch_history,
             fetch_spot_quote,
             fetch_yahoo_intraday,
             list_ai_models,

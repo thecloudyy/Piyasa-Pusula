@@ -692,6 +692,51 @@ h1, h2, h3, p { margin: 0; }
 .horizon-control select { width: 170px; }
 .score-disclaimer { margin-top: 10px; color: var(--text-3); font-size: 11px; line-height: 1.5; }
 
+.toolbar-button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: border-color .12s ease, color .12s ease;
+}
+.toolbar-button:hover { border-color: var(--line-strong); color: var(--text); }
+
+dialog.backtest-dialog { width: min(660px, calc(100vw - 48px)); }
+.backtest-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.backtest-summary { color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+.backtest-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.backtest-table th {
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: right;
+}
+.backtest-table th:first-child { text-align: left; }
+.backtest-table td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.backtest-table tr.thin { opacity: .55; }
+.backtest-table tr.best td { color: var(--text); }
+.backtest-table tr.best .backtest-name strong { color: var(--accent); }
+.backtest-table td.up { color: var(--up); }
+.backtest-table td.down { color: var(--down); }
+.backtest-name { text-align: left !important; font-family: var(--font-display) !important; }
+.backtest-name strong { display: block; color: var(--text); font-size: 12px; font-weight: 500; }
+.backtest-name small { color: var(--text-3); font-size: 11px; }
+.dialog-content > p.backtest-best { margin: 14px 0 0; color: var(--text); font-size: 12px; }
+.dialog-content > p.backtest-memory { margin: 6px 0 0; color: var(--text-3); font-size: 11px; }
+
 .ai-card { padding: 16px; }
 .ai-settings-shortcut {
   display: grid;

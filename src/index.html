@@ -73,6 +73,7 @@
           <label class="select-wrap source-select-wrap"><span>Kaynak</span><select id="source-select" aria-label="Canlı veri kaynağı"><option value="bybit">Bybit · lineer</option><option value="binance">Binance · spot</option></select></label>
           <label class="overlay-toggle"><input type="checkbox" id="ema-fast-toggle" checked /><span class="overlay-key ema-fast-key"></span><span>EMA 9</span></label>
           <label class="overlay-toggle"><input type="checkbox" id="ema-slow-toggle" checked /><span class="overlay-key ema-slow-key"></span><span>EMA 21</span></label>
+          <button class="toolbar-button" id="open-backtest" type="button" title="Geçmiş veriyle kurulum testi">Geri test</button>
           <button class="chart-fit" id="fit-chart" type="button" title="Grafiği sığdır"><svg viewBox="0 0 20 20"><path d="M7 3H3v4M13 3h4v4M3 13v4h4M17 13v4h-4"/><path d="M7 7 3 3m10 4 4-4M7 13l-4 4m10-4 4 4"/></svg></button>
         </div>
 
@@ -119,10 +120,32 @@
               <div class="ai-response" id="ai-response"><span class="ai-response-placeholder">Akış bağlandığında seçili model son fiyatı ve göstergeleri yorumlayabilir.</span></div>
               <div class="ai-privacy">Fiyat ve gösterge özeti seçtiğin AI sağlayıcısına gönderilir.</div>
             </section>
+
           </aside>
         </div>
       </main>
     </div>
+
+    <dialog class="settings-dialog backtest-dialog" id="backtest-dialog">
+      <form method="dialog" class="dialog-top">
+        <div><h2>Geri test</h2></div>
+        <button class="dialog-close" value="close" aria-label="Kapat"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </form>
+      <div class="dialog-content">
+        <p>Seçili sembolün son 5.000 mumunu sırayla oynatır. Her kurulum aynı ATR stopu ve 2R hedefiyle ölçülür; aynı mumda iki seviye de görülürse zarar sayılır ve pozisyonlar üst üste binmez.</p>
+        <div class="backtest-controls">
+          <button class="primary-button" id="run-backtest" type="button">Geçmişi test et</button>
+          <span class="backtest-summary" id="backtest-summary">Henüz çalıştırılmadı.</span>
+        </div>
+        <table class="backtest-table">
+          <thead><tr><th>Kurulum</th><th>İşlem</th><th>İsabet</th><th>Ort. R</th><th>Kâr faktörü</th></tr></thead>
+          <tbody id="backtest-table"></tbody>
+        </table>
+        <p class="backtest-best" id="backtest-best"></p>
+        <p class="backtest-memory" id="backtest-memory"></p>
+        <p class="settings-hint">Geçmiş performans gelecek getiriyi garanti etmez; sinyal emir göndermez. 10 işlemin altındaki kurulumlar soluk gösterilir.</p>
+      </div>
+    </dialog>
 
     <dialog class="settings-dialog" id="settings-dialog">
       <form method="dialog" class="dialog-top">
