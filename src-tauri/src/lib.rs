@@ -349,7 +349,7 @@ async fn fetch_spot_quote(symbol: String) -> Result<SpotQuote, String> {
 
     let encoded = symbol.replace(':', "%3A");
     let url = format!(
-        "https://scanner.tradingview.com/symbol?symbol={encoded}&fields=close,close%7C1,open,high,low,pricescale,update_mode,description,currency"
+        "https://scanner.tradingview.com/symbol?symbol={encoded}&fields=close,close%7C1,change,change_abs,open,high,low,pricescale,update_mode,description,currency"
     );
     let response = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 PiyasaPusula/0.3")
@@ -371,21 +371,27 @@ async fn fetch_spot_quote(symbol: String) -> Result<SpotQuote, String> {
         return Err(format!("TradingView bu sembolü tanımıyor: {symbol}"));
     }
 
-    // `close|1` is the running one minute bar, which on a closed market is the
-    // last traded price TradingView prints. `close` is the session close.
+    // `close` is the price the symbol page prints; `close|1` is the running one
+    // minute bar and only used as a fallback.
     let price = response
-        .get("close|1")
+        .get("close")
         .and_then(value_f64)
-        .or_else(|| response.get("close").and_then(value_f64))
+        .or_else(|| response.get("close|1").and_then(value_f64))
         .ok_or_else(|| format!("TradingView {symbol} için fiyat döndürmedi."))?;
     let open = response.get("open").and_then(value_f64);
-    // Spot FX trades continuously, so the session open is the previous close
-    // the symbol page measures its daily change against.
-    let change = open.map(|open| price - open);
-    let change_percent = match (change, open) {
-        (Some(change), Some(open)) if open.abs() > f64::EPSILON => Some(change / open * 100.0),
-        _ => None,
-    };
+    // TradingView measures the change from the previous session close, which is
+    // not always the session open, so its own fields win over a computed delta.
+    let change = response
+        .get("change_abs")
+        .and_then(value_f64)
+        .or_else(|| open.map(|open| price - open));
+    let change_percent = response
+        .get("change")
+        .and_then(value_f64)
+        .or_else(|| match (change, open) {
+            (Some(change), Some(open)) if open.abs() > f64::EPSILON => Some(change / open * 100.0),
+            _ => None,
+        });
     let fetched_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

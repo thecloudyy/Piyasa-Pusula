@@ -30,7 +30,7 @@ const markets = [
   { symbol: 'AVAXUSDT', name: 'Avalanche', icon: 'Av', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
   { symbol: 'LINKUSDT', name: 'Chainlink', icon: 'L', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
   { symbol: 'TONUSDT', name: 'Toncoin', icon: 'T', group: 'crypto', sources: ['bybit', 'binance'], quote: 'USDT' },
-  { symbol: 'XAUUSD', name: 'Altın · spot ons', icon: 'Au', group: 'metals', sources: ['tv'], quote: 'USD', category: 'Spot', tvSymbol: 'FX_IDC:XAUUSD', chartSymbol: 'XAUTUSDT' },
+  { symbol: 'XAUUSD', name: 'Altın · spot ons', icon: 'Au', group: 'metals', sources: ['tv'], quote: 'USD', category: 'Spot', tvSymbol: 'OANDA:XAUUSD', chartSymbol: 'XAUTUSDT' },
   { symbol: 'XAUUSDT', name: 'Altın · Bybit perp', icon: 'Au', group: 'metals', sources: ['bybit'], quote: 'USDT', category: 'Maden' },
   { symbol: 'XAGUSDT', name: 'Gümüş · ons', icon: 'Ag', group: 'metals', sources: ['bybit'], quote: 'USDT', category: 'Maden' },
   { symbol: '^NDX', name: 'Nasdaq 100 · US100', icon: 'N100', group: 'indices', sources: ['yahoo'], quote: 'USD', calendar: 'us' },
@@ -646,13 +646,15 @@ function goldSpotOpen(now = new Date()) {
 }
 
 async function fetchTradingViewQuote(tvSymbol) {
-  const fields = 'close,close%7C1,open,high,low,pricescale,update_mode,description,currency';
+  const fields = 'close,close%7C1,change,change_abs,open,high,low,pricescale,update_mode,description,currency';
   const response = await fetch(`https://scanner.tradingview.com/symbol?symbol=${encodeURIComponent(tvSymbol)}&fields=${fields}`);
   if (!response.ok) throw new Error(`TradingView ${response.status}`);
   const body = await response.json();
   if (body?.code === 'symbol_not_exists') throw new Error('TradingView bu sembolü tanımıyor.');
-  const price = Number(body['close|1'] ?? body.close);
+  const price = Number(body.close ?? body['close|1']);
   const open = Number(body.open);
+  const changeAbs = Number(body.change_abs);
+  const changePercent = Number(body.change);
   return {
     symbol: tvSymbol,
     description: body.description,
@@ -662,8 +664,10 @@ async function fetchTradingViewQuote(tvSymbol) {
     high: Number(body.high),
     low: Number(body.low),
     priceScale: Number(body.pricescale),
-    change: Number.isFinite(open) ? price - open : null,
-    changePercent: Number.isFinite(open) && open ? (price - open) / open * 100 : null,
+    change: Number.isFinite(changeAbs) ? changeAbs : Number.isFinite(open) ? price - open : null,
+    changePercent: Number.isFinite(changePercent)
+      ? changePercent
+      : Number.isFinite(open) && open ? (price - open) / open * 100 : null,
     fetchedAt: Math.floor(Date.now() / 1000),
   };
 }
@@ -686,6 +690,10 @@ async function loadSpotMarket(market, requestId) {
   const chartSymbol = market.chartSymbol || market.symbol;
   state.socketSymbol = chartSymbol;
   ui.candleState.textContent = 'Grafik yükleniyor';
+  ui.change.textContent = '—';
+  ui.change.className = 'price-change flat';
+  ui.update.textContent = 'TradingView kotasyonu alınıyor';
+  ui.update.removeAttribute('title');
   try {
     const rows = invoke
       ? await invoke('fetch_intraday_candles', { source: 'bybit', symbol: chartSymbol, interval: state.interval })
@@ -696,6 +704,7 @@ async function loadSpotMarket(market, requestId) {
     paintInitialBars();
     ui.empty.classList.add('hidden');
     ui.chartFootnote.textContent = `Grafik ${chartSymbol} · ${intervalLabels[state.interval]} · ${state.candles.length} mum`;
+    ui.candleState.textContent = 'Grafik hazır';
     connectSocket(requestId);
   } catch (error) {
     if (requestId !== state.requestId) return;
@@ -724,7 +733,8 @@ async function refreshSpotQuote(market, requestId, initial) {
     if (requestId !== state.requestId) return;
     if (initial) {
       setStatus('error', 'TradingView kotasyonu alınamadı');
-      ui.update.textContent = String(error || 'TradingView kotasyonu alınamadı');
+      ui.update.textContent = 'TradingView kotasyonu alınamadı';
+      ui.update.title = String(error || 'TradingView kotasyonu alınamadı');
     }
   }
 }
@@ -732,7 +742,7 @@ async function refreshSpotQuote(market, requestId, initial) {
 function normalizeSpotQuote(raw, market) {
   const price = Number(raw?.price);
   if (!Number.isFinite(price)) throw new Error('Kotasyon fiyatı okunamadı.');
-  const change = Number(raw?.change);
+  const change = Number(raw?.changeAbs ?? raw?.change_abs ?? raw?.change);
   const percent = Number(raw?.changePercent ?? raw?.change_percent);
   return {
     price,
@@ -788,9 +798,9 @@ function paintInitialBars() {
   chart.timeScale().fitContent();
   const latest = state.candles.at(-1);
   if (latest) {
-    const precision = getPrecision(state.symbol);
+    const precision = getPrecision(state.socketSymbol || state.symbol);
     ui.chartPriceMeta.textContent = `O ${fmt(latest.open, precision)}   Y ${fmt(latest.high, precision)}   D ${fmt(latest.low, precision)}   K ${fmt(latest.close, precision)}`;
-    ui.price.textContent = fmt(latest.close, precision);
+    if (state.source !== 'tv') ui.price.textContent = fmt(latest.close, precision);
   }
   emaFastSeries.applyOptions({ visible: document.querySelector('#ema-fast-toggle').checked });
   emaSlowSeries.applyOptions({ visible: document.querySelector('#ema-slow-toggle').checked });
@@ -827,7 +837,7 @@ function connectSocket(requestId) {
   socket.onopen = () => {
     if (requestId !== state.requestId) return socket.close();
     state.retryCount = 0;
-    setStatus('stale', 'Akış açık · ilk tick bekleniyor');
+    if (state.source !== 'tv') setStatus('stale', 'Akış açık · ilk tick bekleniyor');
     if (state.source === 'bybit') {
       const interval = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' }[state.interval];
       const streamSymbol = state.socketSymbol || state.symbol;
@@ -869,7 +879,7 @@ function connectSocket(requestId) {
   };
 
   state.staleTimer = window.setInterval(() => {
-    if (!state.live || !state.lastTickAt) return;
+    if (state.source === 'tv' || !state.live || !state.lastTickAt) return;
     if (Date.now() - state.lastTickAt > state.liveTimeoutMs) {
       state.live = false;
       setScoreWaiting('Akış durakladı');
