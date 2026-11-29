@@ -64,6 +64,23 @@ function getPrecision(symbol) {
   return pricePrecision[symbol] ?? (symbol.endsWith('USDT') || symbol.endsWith('USDC') || symbol.endsWith('FDUSD') ? 4 : 2);
 }
 
+// Extra words people type into a ticker box: the English metal names and the
+// index nicknames TradingView users already know.
+const marketKeywords = {
+  XAUUSD: 'gold altın altin ons xau',
+  XAUUSDT: 'gold altın altin perp vadeli',
+  XAGUSDT: 'silver gümüş gumus xag',
+  '^NDX': 'us100 nasdaq100 nasdaq',
+  '^GSPC': 'us500 sp500 spx sp',
+  '^DJI': 'us30 dow jones',
+  '^IXIC': 'nasdaq composite',
+  '^RUT': 'russell2000 russell',
+  '^FTSE': 'uk100 ftse',
+  '^GDAXI': 'ger40 dax',
+  '^N225': 'jp225 nikkei',
+  '^HSI': 'hk50 hang seng',
+};
+
 const marketAliases = {
   US100: '^NDX', NAS100: '^NDX', NASDAQ100: '^NDX',
   US500: '^GSPC', SP500: '^GSPC', SPX500: '^GSPC', SPX: '^GSPC',
@@ -429,17 +446,113 @@ function renderInstrument(market) {
   renderMarketList();
 }
 
+function marketVenue(market) {
+  if (market.tvSymbol) return 'TradingView';
+  if (market.group === 'bist' || market.group === 'indices') return 'Yahoo';
+  if (market.group === 'metals') return 'Bybit';
+  return state.preferredCryptoSource === 'binance' ? 'Binance' : 'Bybit';
+}
+
+function marketChipLabel(market) {
+  if (market.custom) return 'Özel';
+  if (market.tvSymbol) return 'Spot';
+  return { crypto: 'Kripto', metals: 'Emtia', indices: 'Endeks', bist: 'BIST' }[market.group] || 'Piyasa';
+}
+
+// Exact symbol first, then prefix matches, then anything that contains the text,
+// so a search for "eth" leads with ETHUSDT instead of an alphabetical list.
+function searchRank(market, query) {
+  const symbol = market.symbol.replace('.IS', '').toLocaleLowerCase('tr-TR');
+  const name = market.name.toLocaleLowerCase('tr-TR');
+  const keywords = (marketKeywords[market.symbol] || '').toLocaleLowerCase('tr-TR');
+  if (symbol === query) return 0;
+  if (symbol.startsWith(query)) return 1;
+  if (name.startsWith(query) || keywords.startsWith(query)) return 2;
+  if (symbol.includes(query)) return 3;
+  if (keywords.includes(query)) return 4;
+  if (name.includes(query)) return 5;
+  return Number.POSITIVE_INFINITY;
+}
+
+function buildMarketRow(market, flat) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `market-item${state.symbol === market.symbol ? ' active' : ''}`;
+
+  const icon = document.createElement('span');
+  icon.className = 'market-symbol-icon';
+  icon.textContent = market.icon;
+
+  const copy = document.createElement('span');
+  copy.className = 'market-item-copy';
+  const symbol = document.createElement('strong');
+  symbol.textContent = market.symbol.replace('.IS', '');
+  const sub = document.createElement('span');
+  sub.className = 'market-item-sub';
+  const name = document.createElement('small');
+  name.textContent = market.name;
+  sub.append(name);
+  if (flat) {
+    const chip = document.createElement('span');
+    chip.className = 'market-chip';
+    chip.textContent = marketChipLabel(market);
+    sub.append(chip);
+  }
+  copy.append(symbol, sub);
+
+  const trailing = document.createElement('span');
+  if (flat) {
+    trailing.className = 'market-item-venue';
+    trailing.textContent = marketVenue(market);
+  } else {
+    trailing.className = 'market-item-price';
+    const cached = state.prices.get(market.symbol);
+    trailing.textContent = cached
+      ? fmt(cached.close, getPrecision(market.symbol))
+      : market.group === 'bist' ? 'Gecik.' : '—';
+    if (cached?.change > 0) trailing.classList.add('up');
+    if (cached?.change < 0) trailing.classList.add('down');
+  }
+
+  button.append(icon, copy, trailing);
+  button.addEventListener('click', () => {
+    if (ui.search.value.trim()) {
+      ui.search.value = '';
+      showSearchError('');
+    }
+    selectMarket(market);
+  });
+  return button;
+}
+
 function renderMarketList() {
   const query = ui.search.value.trim().toLocaleLowerCase('tr-TR');
+  const inGroup = (market) => state.group === 'all' || market.group === state.group;
   ui.list.replaceChildren();
-  const filtered = markets.filter((market) => {
-    const groupMatch = state.group === 'all' || market.group === state.group;
-    const searchMatch = !query || `${market.symbol} ${market.name}`.toLocaleLowerCase('tr-TR').includes(query);
-    return groupMatch && searchMatch;
-  });
-  const groups = ['crypto', 'metals', 'indices', 'bist'];
-  for (const group of groups) {
-    const entries = filtered.filter((market) => market.group === group);
+
+  if (query) {
+    const results = markets
+      .filter(inGroup)
+      .map((market) => ({ market, rank: searchRank(market, query) }))
+      .filter((hit) => Number.isFinite(hit.rank))
+      .sort((a, b) => a.rank - b.rank)
+      .map((hit) => hit.market);
+    if (!results.length) {
+      const empty = document.createElement('p');
+      empty.className = 'market-empty';
+      empty.textContent = `"${ui.search.value.trim()}" için sonuç yok. BTCUSDT, XAUUSD, THYAO.IS veya ^NDX dene.`;
+      ui.list.append(empty);
+      return;
+    }
+    const section = document.createElement('section');
+    section.className = 'market-group market-results';
+    for (const market of results) section.append(buildMarketRow(market, true));
+    ui.list.append(section);
+    return;
+  }
+
+  for (const group of ['crypto', 'metals', 'indices', 'bist']) {
+    const entries = markets.filter((market) => market.group === group && inGroup(market));
     if (!entries.length) continue;
     const section = document.createElement('section');
     section.className = 'market-group';
@@ -450,29 +563,7 @@ function renderMarketList() {
     source.textContent = group === 'bist' || group === 'indices' ? 'Yahoo' : group === 'metals' ? 'Spot · Bybit' : 'Canlı';
     heading.append(title, source);
     section.append(heading);
-    for (const market of entries) {
-      const button = document.createElement('button');
-      button.className = `market-item${state.symbol === market.symbol ? ' active' : ''}`;
-      button.type = 'button';
-      const icon = document.createElement('span'); icon.className = 'market-symbol-icon'; icon.textContent = market.icon;
-      const copy = document.createElement('span'); copy.className = 'market-item-copy';
-      const symbol = document.createElement('strong'); symbol.textContent = market.symbol.replace('.IS', '');
-      const name = document.createElement('small'); name.textContent = market.name;
-      copy.append(symbol, name);
-      const price = document.createElement('span'); price.className = 'market-item-price';
-      const cached = state.prices.get(market.symbol);
-      if (cached) {
-        const precision = getPrecision(market.symbol);
-        price.textContent = fmt(cached.close, precision);
-      } else {
-        price.textContent = market.group === 'bist' ? 'Gecik.' : '—';
-      }
-      if (cached?.change > 0) price.classList.add('up');
-      if (cached?.change < 0) price.classList.add('down');
-      button.append(icon, copy, price);
-      button.addEventListener('click', () => selectMarket(market));
-      section.append(button);
-    }
+    for (const market of entries) section.append(buildMarketRow(market, false));
     ui.list.append(section);
   }
 }
@@ -1562,6 +1653,14 @@ function registerEvents() {
   ui.search.addEventListener('input', () => {
     showSearchError('');
     renderMarketList();
+  });
+  document.addEventListener('keydown', (event) => {
+    const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target?.tagName);
+    const commandKey = (event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'k';
+    if (typing || !(event.key === '/' || commandKey)) return;
+    event.preventDefault();
+    ui.search.focus();
+    ui.search.select();
   });
   ui.search.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {

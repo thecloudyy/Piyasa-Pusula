@@ -117,27 +117,19 @@ h1, h2, h3, p { margin: 0; }
 
 .rail-label { margin: 24px 4px 8px; color: var(--text-3); font-size: 11px; }
 
-.market-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--bg);
-}
+.market-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .market-tab {
   height: 28px;
-  flex: 1 1 auto;
-  min-width: 52px;
-  padding: 0 8px;
-  border-radius: 6px;
-  color: var(--text-3);
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text-2);
   font-size: 12px;
   transition: color .12s ease, background .12s ease;
 }
-.market-tab:hover { color: var(--text); background: var(--surface-2); }
-.market-tab.active { background: var(--surface-3); color: var(--text); }
+.market-tab:hover { background: var(--surface-3); color: var(--text); }
+.market-tab.active { background: var(--text); color: var(--bg); }
 
 .instrument-search {
   display: flex;
@@ -237,13 +229,29 @@ h1, h2, h3, p { margin: 0; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.market-item-copy small {
+.market-item-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.market-item-sub small {
   overflow: hidden;
   color: var(--text-3);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.market-chip {
+  display: inline-flex;
+  height: 16px;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-3);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.market-item-venue { color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.market-results .market-item { min-height: 44px; }
+.market-empty { margin: 8px 6px; color: var(--text-3); font-size: 12px; line-height: 1.6; }
 .market-item-price {
   color: var(--text-2);
   font-family: var(--mono);
