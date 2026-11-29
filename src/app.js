@@ -129,7 +129,6 @@ const ui = {
   update: document.querySelector('#last-update'),
   empty: document.querySelector('#chart-empty'),
   chartFootnote: document.querySelector('#chart-footnote'),
-  candleState: document.querySelector('#candle-state'),
   chartPriceMeta: document.querySelector('#chart-price-meta'),
   rsi: document.querySelector('#rsi-value'),
   rsiState: document.querySelector('#rsi-state'),
@@ -222,13 +221,6 @@ function escapeSymbol(value) {
 function setStatus(mode, text) {
   ui.status.className = `market-status ${mode}`;
   ui.statusText.textContent = text;
-  const dot = document.querySelector('#footer-dot');
-  dot.className = `footer-dot${mode === 'live' ? ' live' : mode === 'stale' ? ' stale' : ''}`;
-  document.querySelector('#footer-connection').textContent = text;
-  const railDot = document.querySelector('#rail-feed-indicator');
-  railDot.className = `feed-indicator${mode === 'live' ? ' live' : mode === 'stale' ? ' stale' : ''}`;
-  document.querySelector('#rail-feed-title').textContent = text;
-  document.querySelector('#rail-feed-subtitle').textContent = state.live ? sourceNames[state.source] : 'Canlı puan için akış gerekli';
 }
 
 function scheduledMarketOpen(calendar, now = new Date()) {
@@ -405,7 +397,6 @@ function renderInstrument(market) {
   ui.source.disabled = market.sources.length < 2;
   ui.horizon.value = state.horizon;
   document.querySelector('#analysis-window').textContent = `${intervalLabels[state.interval]} mumlar`;
-  document.querySelector('#footer-source').textContent = isYahoo ? 'Yahoo Finance · gecikmeli' : sourceNames[state.source];
 
   let noteText = '';
   if (market.group === 'bist') {
@@ -509,7 +500,6 @@ async function loadMarket() {
   renderInstrument(market);
   clearDisplay();
   setStatus('stale', 'Bağlanıyor');
-  document.querySelector('#rail-feed-subtitle').textContent = sourceNames[state.source];
 
   if (state.source === 'tv') {
     await loadSpotMarket(market, requestId);
@@ -539,7 +529,6 @@ async function loadMarket() {
     if (!state.candles.length) throw new Error('Gün içi mum verisi boş döndü.');
     paintInitialBars();
     ui.empty.classList.add('hidden');
-    ui.candleState.textContent = 'İlk canlı mum bekleniyor';
     ui.chartFootnote.textContent = `Son ${state.candles.length} gün içi mum · canlı akış bağlanıyor`;
     connectSocket(requestId);
   } catch (error) {
@@ -609,9 +598,7 @@ async function refreshYahooMarketData(market, requestId, initial) {
     updateScore(indicators);
     const exchangeTime = new Date(state.currentBar.time * 1000).toLocaleString('tr-TR', { timeZone: snapshot.exchangeTimezone || 'Europe/Istanbul' });
     ui.update.textContent = `Veri zamanı · ${exchangeTime}`;
-    ui.candleState.textContent = snapshot.marketOpen ? 'Seans açık · veri gecikmeli' : 'Son seans mumları';
     ui.chartFootnote.textContent = `Yahoo Finance · gecikmeli · ${intervalLabels[state.interval]} · ${candles.length} mum`;
-    document.querySelector('#footer-feed-time').textContent = `Yahoo · ${exchangeTime}`;
     renderMarketSession(market, snapshot.marketOpen);
     setStatus('stale', 'Yahoo · gecikmeli');
     ui.runAi.disabled = true;
@@ -689,7 +676,6 @@ async function fetchBybitCandles(symbol, interval) {
 async function loadSpotMarket(market, requestId) {
   const chartSymbol = market.chartSymbol || market.symbol;
   state.socketSymbol = chartSymbol;
-  ui.candleState.textContent = 'Grafik yükleniyor';
   ui.change.textContent = '—';
   ui.change.className = 'price-change flat';
   ui.update.textContent = 'TradingView kotasyonu alınıyor';
@@ -704,7 +690,6 @@ async function loadSpotMarket(market, requestId) {
     paintInitialBars();
     ui.empty.classList.add('hidden');
     ui.chartFootnote.textContent = `Grafik ${chartSymbol} · ${intervalLabels[state.interval]} · ${state.candles.length} mum`;
-    ui.candleState.textContent = 'Grafik hazır';
     connectSocket(requestId);
   } catch (error) {
     if (requestId !== state.requestId) return;
@@ -728,7 +713,6 @@ async function refreshSpotQuote(market, requestId, initial) {
     state.prices.set(market.symbol, { close: quote.price, change: quote.change ?? 0 });
     renderSpotQuote(quote);
     renderMarketList();
-    if (initial) ui.candleState.textContent = goldSpotOpen() ? 'Canlı kotasyon' : 'Spot piyasa kapalı';
   } catch (error) {
     if (requestId !== state.requestId) return;
     if (initial) {
@@ -778,9 +762,6 @@ function renderSpotQuote(quote) {
     timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
   ui.update.textContent = open ? `Canlı · TradingView · ${stamp}` : `Spot kapalı · son kotasyon ${stamp}`;
-  ui.candleState.textContent = open ? 'Canlı kotasyon' : 'Spot piyasa kapalı';
-  ui.candleState.parentElement.classList.toggle('connected', open);
-  document.querySelector('#footer-feed-time').textContent = `TradingView · ${stamp}`;
   setStatus(open ? 'live' : 'stale', open ? 'Spot altın · canlı' : 'Spot altın · kapalı');
   renderMarketSession(selectedMarket());
 }
@@ -884,7 +865,6 @@ function connectSocket(requestId) {
       state.live = false;
       setScoreWaiting('Akış durakladı');
       setStatus('stale', 'Akış güncellenmiyor');
-      ui.candleState.textContent = 'Son tick eski';
     }
   }, 5_000);
 }
@@ -957,8 +937,6 @@ function acceptLiveBar(bar) {
   updateLiveTimes();
   ui.empty.classList.add('hidden');
   if (state.source !== 'tv') {
-    ui.candleState.textContent = 'Canlı mum';
-    ui.candleState.parentElement.classList.add('connected');
     ui.chartFootnote.textContent = `Canlı · ${intervalLabels[state.interval]} · son ${state.candles.length} mum`;
     setStatus('live', 'Canlı akış');
   }
@@ -1246,7 +1224,6 @@ function updateLiveTimes() {
   const now = new Date();
   const time = now.toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   ui.update.textContent = `Canlı · ${time}`;
-  document.querySelector('#footer-feed-time').textContent = `Son tick ${time}`;
 }
 
 function updateClock() {
@@ -1387,7 +1364,7 @@ async function refreshAiStatus() {
   if (!state.aiKeyStored) {
     state.aiReady = false;
     state.aiModels = [];
-    ui.settingsState.textContent = 'Anahtar gerekli';
+    ui.settingsState.textContent = '';
     ui.settingsState.classList.remove('ready');
     ui.keyState.className = 'key-state';
     ui.keyState.lastElementChild.textContent = 'Yeni API anahtarını kaydedin';
@@ -1408,7 +1385,7 @@ async function refreshAiModels(showResult) {
     state.aiReady = true;
     populateModels(models, defaultModel);
     populateSettingsModels(models, defaultModel);
-    ui.settingsState.textContent = 'Bağlı';
+    ui.settingsState.textContent = 'AI hazır';
     ui.settingsState.classList.add('ready');
     ui.keyState.className = 'key-state ready';
     ui.keyState.lastElementChild.textContent = `Bağlantı doğrulandı · ${models.length} model`;
@@ -1419,7 +1396,7 @@ async function refreshAiModels(showResult) {
     state.aiModels = [];
     populateModels(FALLBACK_AI_MODELS);
     populateSettingsModels(FALLBACK_AI_MODELS);
-    ui.settingsState.textContent = 'Bağlantı hatası';
+    ui.settingsState.textContent = 'AI hatası';
     ui.settingsState.classList.remove('ready');
     ui.keyState.className = 'key-state error';
     ui.keyState.lastElementChild.textContent = String(error || 'AI sağlayıcısı doğrulanamadı');
