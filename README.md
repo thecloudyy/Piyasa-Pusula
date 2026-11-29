@@ -6,7 +6,7 @@ Rust + Tauri masaüstü terminali. Altın spot piyasasında TradingView kotasyon
 
 - Binance Spot ve Bybit lineer piyasa REST + WebSocket akışları
 - BTC, ETH, SOL, XRP, BNB, DOGE, ADA, AVAX, LINK, TON; arama alanından diğer USDT kripto sembollerini ekleme
-- Varsayılan enstrüman TradingView spot XAU/USD kotasyonudur (FX_IDC:XAUUSD); fiyat tradingview.com/symbols/XAUUSD sayfasındaki son işlem fiyatıyla aynıdır ve 5 saniyede yenilenir
+- Varsayılan enstrüman TradingView spot XAU/USD kotasyonudur (OANDA:XAUUSD); fiyat tradingview.com/chart/?symbol=OANDA%3AXAUUSD ekranındaki fiyatla aynıdır ve 5 saniyede yenilenir
 - Bybit 7/24 TradFi perpetual piyasasında XAUUSDT (altın) ve XAGUSDT (gümüş); XAUUSD ve GOLD spot altını, XAUUSDT ise Bybit perp sözleşmesini açar
 - Spot altın grafiği 7/24 işlem gören XAUT/USDT altın tokeninden çizilir; spot piyasa kapalıyken iki kotasyon birkaç dolar ayrışabilir
 - Nasdaq 100/US100, S&P 500/US500, Dow Jones/US30, Nasdaq Composite, Russell 2000, FTSE 100/UK100, DAX/GER40, Nikkei 225/JP225 ve Hang Seng/HK50
