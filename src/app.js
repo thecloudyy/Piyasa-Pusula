@@ -145,7 +145,7 @@ const state = {
   liveTimeoutMs: LIVE_TIMEOUT_MS,
   yahooRefreshMs: 60_000,
   preferredCryptoSource: 'bybit',
-  theme: 'dark',
+  theme: 'ocean',
 };
 
 const ui = {
@@ -3451,23 +3451,46 @@ function showSearchError(message) {
   element.hidden = !message;
 }
 
+/* Four dark palettes plus light and the OS preference. The chart reads the same
+   CSS variables, so switching a theme also recolours candles, EMAs and grid. */
+const themePalettes = ['ocean', 'graphite', 'forest', 'copper'];
+const themeStoreKey = 'piyasa:theme';
+
+function normalizeTheme(value) {
+  if (value === 'dark') return 'ocean';
+  if (themePalettes.includes(value) || value === 'light' || value === 'system') return value;
+  return 'ocean';
+}
+
 function applyTheme(mode) {
-  state.theme = mode;
-  const resolved = mode === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-    : mode;
+  const saved = normalizeTheme(mode);
+  state.theme = saved;
+  if (document.body) document.body.dataset.palette = saved;
+  try {
+    localStorage.setItem(themeStoreKey, saved);
+  } catch {
+    /* the preference is a convenience */
+  }
+  const resolved = saved === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'ocean')
+    : saved;
   document.documentElement.dataset.theme = resolved;
-  const light = resolved === 'light';
+  const styles = getComputedStyle(document.documentElement);
+  const read = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
   chart.applyOptions({
     layout: {
-      background: { type: ColorType.Solid, color: light ? '#f6f4f0' : '#131211' },
-      textColor: light ? '#5b574f' : '#9c968c',
+      background: { type: ColorType.Solid, color: read('--bg', '#0d1117') },
+      textColor: read('--text-3', '#7d8b98'),
     },
     grid: {
-      vertLines: { color: light ? 'rgba(0,0,0,.055)' : 'rgba(255,255,255,.045)' },
-      horzLines: { color: light ? 'rgba(0,0,0,.055)' : 'rgba(255,255,255,.045)' },
+      vertLines: { color: read('--line', 'rgba(255,255,255,.05)') },
+      horzLines: { color: read('--line', 'rgba(255,255,255,.05)') },
     },
   });
+  emaFastSeries.applyOptions({ color: read('--ema-fast', '#58a6d6') });
+  emaSlowSeries.applyOptions({ color: read('--ema-slow', '#9d8bd6') });
+  const themeSelect = document.querySelector('#theme-select');
+  if (themeSelect) themeSelect.value = saved;
 }
 
 const candlePalettes = {
@@ -3725,6 +3748,9 @@ function parseCustomSymbol(query) {
   // Settings: appearance and data cadence
   const themeSelect = document.querySelector('#theme-select');
   if (themeSelect) themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if (state.theme === 'system') applyTheme('system');
+  });
   const candleColors = document.querySelector('#candle-colors');
   if (candleColors) candleColors.addEventListener('change', () => applyCandleColors(candleColors.value));
   const liveTimeout = document.querySelector('#live-timeout');
@@ -3799,7 +3825,7 @@ async function init() {
   if (new URLSearchParams(window.location.search).get('mini') === '1') {
     document.documentElement.classList.add('mini-mode');
   }
-  applyTheme(state.theme);
+  applyTheme(localStorage.getItem(themeStoreKey) || state.theme);
   applyFee();
   void backfillOpenSignals();
   applyCandleColors('default');

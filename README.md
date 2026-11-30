@@ -30,6 +30,8 @@ BIST ve dünya endeksleri Yahoo Finance'ten alınır; Yahoo verisi gecikmeli old
 
 Pencere kaydırmaz: sol pano, grafik, gösterge şeridi ve sağ kart aynı yüksekliği paylaşır; sağ kartta yalnız içerik listesi gerekirse kayar, AI analizi varsayılan olarak kapalı bir başlığa indirgenmiştir (tıklayınca açılır). Kısa pencerelerde (yükseklik ≤ 820 px) pazar notu ve puan açıklaması, ≤ 720 px'te AI kartı ve yasal not gizlenir; alt şerit hiçbir zaman pencerenin altında kalmaz. Küçük pencere (mini) yalnız fiyat, puan, kurulum listesi ve işlem planını gösterir, kaydırma çubuğu yoktur.
 
+**Tema.** Ayarlar → Tema bölümünde dört koyu palet (Gece mavisi · varsayılan, Grafit, Orman, Bakır) ile Açık ve Sistem tercihi var; seçim `piyasa:theme` anahtarında saklanır ve grafik de aynı renk değişkenlerini okuduğu için mum, EMA ve ızgara renkleri birlikte değişir.
+
 Yerleşim fikirleri [dannysmith/tauri-template](https://github.com/dannysmith/tauri-template) şablonundan alınmıştır: katlanabilir paneller, komut paleti (Ctrl+K ile sembol arama), kısa bildirimler ve pencere yönetimi. Şablonun React/shadcn yığını bu uygulamaya taşınmadı; yalnız yerleşim ve davranış örnek alındı.
 
 ## AI anahtarı
