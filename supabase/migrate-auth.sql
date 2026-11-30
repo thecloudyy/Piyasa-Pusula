@@ -34,6 +34,5 @@ create policy "owners update their runs"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- Sahipsiz eski satırlar (user_id null) RLS yüzünden hiçbir istemciye görünmez.
--- Tamamen silmek isterseniz:
--- delete from public.backtest_runs where user_id is null;
+-- Sahipsiz satırlar (user_id null) hiçbir istemciye görünmez; kalmasınlar.
+delete from public.backtest_runs where user_id is null;
