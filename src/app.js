@@ -329,6 +329,16 @@ function renderMarketSession(market, reportedOpen = state.marketOpen) {
     : `Yahoo Finance seans bilgisi · ${isOpen ? 'açık' : 'kapalı'}`;
 }
 
+/* The panel stays empty in several different situations, so the list says what
+   it is actually waiting for instead of the same sentence every time. */
+const scoreWaitingNotes = {
+  'Akış bekleniyor': 'Canlı akışa bağlanılıyor…',
+  'Canlı akış bekleniyor': 'Canlı akış bekleniyor…',
+  'Canlı akış kesildi': 'Canlı akış kesildi; yeniden bağlanılıyor…',
+  'Akış durakladı': 'Canlı akış güncellenmiyor; yeni mum bekleniyor.',
+  'Gösterge hazırlanıyor': 'Göstergeler hazırlanıyor; birkaç mum daha gerekiyor.',
+};
+
 function setScoreWaiting(message) {
   ui.scoreNumber.textContent = '—';
   ui.scoreDirection.className = 'score-direction waiting';
@@ -342,7 +352,9 @@ function setScoreWaiting(message) {
   ui.confluences.replaceChildren();
   const empty = document.createElement('div');
   empty.className = 'confluence-empty';
-  empty.textContent = delayedMarket ? 'Gecikmeli kaynakta canlı sinyal üretilmiyor.' : 'Canlı mum bekleniyor.';
+  empty.textContent = delayedMarket
+    ? 'Gecikmeli kaynakta canlı sinyal üretilmiyor.'
+    : scoreWaitingNotes[message] || 'Canlı mum bekleniyor.';
   ui.confluences.append(empty);
   ui.runAi.disabled = true;
   state.lastAnalysis = null;
