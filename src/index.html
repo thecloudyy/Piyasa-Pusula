@@ -228,14 +228,14 @@
           </div>
           <div class="settings-section">
             <h3>Geri test deposu (Supabase)</h3>
-            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur ve cihazlar arasında paylaşılır. Tabloyu depodaki supabase/schema.sql ile bir kez oluştur; buraya yalnızca proje URL’si ve public anon anahtarı girilir.</p>
+            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur ve cihazlar arasında paylaşılır. Tabloyu depodaki supabase/schema.sql ile bir kez oluştur; buraya yalnızca proje URL’si ve publishable (anon) anahtarı girilir. Secret anahtarı girme.</p>
             <div class="form-row">
               <label class="key-label" for="supabase-url">Proje URL</label>
               <input id="supabase-url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off"/>
             </div>
             <div class="form-row">
-              <label class="key-label" for="supabase-key">Anon anahtarı</label>
-              <input id="supabase-key" type="password" placeholder="eyJhbGciOi…" autocomplete="off"/>
+              <label class="key-label" for="supabase-key">Publishable (anon) anahtarı</label>
+              <input id="supabase-key" type="password" placeholder="sb_publishable_…" autocomplete="off"/>
             </div>
             <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Bağlı değil; kayıtlar yalnız bu bilgisayarda.</span></div>
             <div class="dialog-actions"><button class="primary-button" id="save-supabase" type="button">Kaydet ve eşitle</button></div>

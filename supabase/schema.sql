@@ -17,8 +17,8 @@ create table if not exists public.backtest_runs (
 
 alter table public.backtest_runs enable row level security;
 
--- Uygulama kullanıcı girişi yapmaz: yazma ve okuma public anon anahtarıyla
--- yapılır. Anon anahtarı uygulamayla birlikte dağıtıldığı için bu tablo
+-- Uygulama kullanıcı girişi yapmaz: yazma ve okuma publishable (anon)
+-- anahtarıyla yapılır. Bu anahtar uygulamayla birlikte dağıtıldığı için tablo
 -- herkese açıktır; kişisel veya gizli veri koymayın.
 drop policy if exists "backtest runs are readable" on public.backtest_runs;
 create policy "backtest runs are readable"

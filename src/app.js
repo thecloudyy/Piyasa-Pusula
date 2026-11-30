@@ -1759,11 +1759,15 @@ function supabaseDeviceId() {
 async function supabaseRequest(path, options = {}) {
   const config = supabaseConfig();
   if (!config) throw new Error('Supabase adresi girilmedi.');
+  // Publishable and secret keys (sb_…) are opaque strings, not JWTs, so they
+  // belong on the apikey header alone; only a legacy eyJ… key also authorises
+  // as a bearer token.
+  const auth = config.key.startsWith('eyJ') ? { Authorization: `Bearer ${config.key}` } : {};
   const response = await fetch(`${config.url}/rest/v1/${path}`, {
     ...options,
     headers: {
       apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
+      ...auth,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
