@@ -1868,6 +1868,54 @@ function linkTokenFrom(input) {
   return null;
 }
 
+/* A clicked link lands on …/#access_token=…&refresh_token=… in whichever
+   browser opened it, so that address is accepted as well: the session can then
+   be handed to the app without asking for a new code. */
+function sessionFromLink(input) {
+  const access = /[#?&]access_token=([^&\s#]+)/.exec(input);
+  const refresh = /[#?&]refresh_token=([^&\s#]+)/.exec(input);
+  if (!access || !refresh) return null;
+  return {
+    access_token: decodeURIComponent(access[1]),
+    refresh_token: decodeURIComponent(refresh[1]),
+    expires_in: Number(/[#?&]expires_in=(\d+)/.exec(input)?.[1]) || 3600,
+  };
+}
+
+async function authProfile(accessToken) {
+  const config = supabaseConfig();
+  const response = await fetch(`${config.url}/auth/v1/user`, {
+    headers: { apikey: config.key, Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) throw new Error('Giriş doğrulanamadı; tekrar dene.');
+  return response.json().catch(() => ({}));
+}
+
+async function adoptTokenSession(tokens) {
+  const user = await authProfile(tokens.access_token);
+  const session = sessionFromAuth({ ...tokens, user });
+  await adoptSupabaseSession(session, `Giriş yapıldı · ${user.email || 'hesap'}.`);
+}
+
+/* The app window itself may be the address a link redirected to, so a fresh
+   address is read once on start-up and its tokens are taken out of the bar. */
+async function adoptAddressSession() {
+  const tokens = sessionFromLink(window.location.href);
+  if (!tokens) return false;
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  } catch {
+    /* a locked-down webview may refuse; the tokens are adopted either way */
+  }
+  try {
+    await adoptTokenSession(tokens);
+    return true;
+  } catch (error) {
+    setAccountState(supabaseMessage(error), 'error');
+    return false;
+  }
+}
+
 /* Either the six digit code or the whole link from the mail works. A first
    sign-up answers to type signup while a later sign-in answers to email, so a
    code is tried both ways before the error is shown. */
@@ -1923,6 +1971,9 @@ function supabaseMessage(error) {
   }
   if (/over_email_send_rate_limit|rate limit/i.test(text)) {
     return 'Çok sık kod istendi; birkaç dakika sonra tekrar dene.';
+  }
+  if (/already been used|already used|invalid or has expired|invalid claim/i.test(text)) {
+    return 'Bu bağlantı zaten kullanılmış ya da süresi dolmuş; yeni kod iste.';
   }
   if (/otp_expired|token has expired|expired/i.test(text)) {
     return 'Kodun süresi doldu; yeni kod iste.';
@@ -2012,6 +2063,17 @@ async function verifyOtpCode() {
   const code = String(codeInput?.value || '').trim();
   if (!code) {
     setAccountState('E-postadaki kodu gir.', 'error');
+    return;
+  }
+  const tokens = sessionFromLink(code);
+  if (tokens) {
+    if (codeInput) codeInput.value = '';
+    setAccountState('Giriş yapılıyor…');
+    try {
+      await adoptTokenSession(tokens);
+    } catch (error) {
+      setAccountState(supabaseMessage(error), 'error');
+    }
     return;
   }
   if (!linkTokenFrom(code) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -2793,6 +2855,8 @@ async function init() {
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();
   watchRemoteRefresh();
+  window.addEventListener('hashchange', () => void adoptAddressSession());
+  void adoptAddressSession();
   renderMarketList();
   void refreshRemoteBacktest(true);
   updateClock();
