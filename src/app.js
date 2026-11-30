@@ -1760,7 +1760,7 @@ function rememberBacktest(results, bars) {
     };
     const record = { ...entry, symbol: state.symbol, interval: state.interval };
     if (!isValidBacktestRecord(record)) {
-      setSupabaseState('Geri test sonucu doğrulanamadı; kaydedilmedi.', 'error');
+      setSupabaseState('Bu sonuç kaydedilemedi.', 'error');
       return;
     }
     store[`${state.symbol}|${state.interval}`] = entry;
@@ -1900,7 +1900,7 @@ async function ensureSupabaseSession(force = false) {
       writeSupabaseSession(null);
       // Never slide an expired account session into a new anonymous one: that
       // would look signed in while writing to a different pool.
-      if (account) throw new Error('Hesap oturumu sona erdi; yeniden kod isteyin.');
+      if (account) throw new Error('Giriş süresi doldu; yeni kod iste.');
     }
   }
   const created = await authRequest('signup', { data: {}, gotrue_meta_security: {} });
@@ -1910,27 +1910,30 @@ async function ensureSupabaseSession(force = false) {
   return session;
 }
 
+/* Shown to the user, so the wording stays plain; the raw text goes to the
+   console for whoever is debugging. */
 function supabaseMessage(error) {
   const text = String(error?.message || error || '');
+  console.warn('[supabase]', text);
   if (/anonymous_provider_disabled|Anonymous sign-ins are disabled/i.test(text)) {
-    return 'Anonim giriş kapalı: Supabase → Authentication → Providers → Anonymous sign-ins açılmalı.';
+    return 'Şu an bağlanamıyor; sonuçlar yalnız bu bilgisayarda tutulacak.';
   }
   if (/relation .* does not exist|Could not find the table/i.test(text)) {
-    return 'Tablo yok: supabase/schema.sql (veya migrate-auth.sql) çalıştırılmalı.';
+    return 'Test sonuçları şu an kaydedilemiyor.';
   }
   if (/over_email_send_rate_limit|rate limit/i.test(text)) {
-    return 'Çok sık kod istendi; birkaç dakika sonra tekrar deneyin.';
+    return 'Çok sık kod istendi; birkaç dakika sonra tekrar dene.';
   }
   if (/otp_expired|token has expired|expired/i.test(text)) {
-    return 'Kodun süresi dolmuş; yeni kod isteyin.';
+    return 'Kodun süresi doldu; yeni kod iste.';
   }
   if (/Email not confirmed|Signups not allowed/i.test(text)) {
-    return `E-posta doğrulanamadı: ${text}`;
+    return 'Bu e-posta ile giriş yapılamadı.';
   }
   if (/\(401\)|JWT|invalid claim/i.test(text)) {
-    return `Oturum doğrulanamadı: ${text}`;
+    return 'Giriş doğrulanamadı; tekrar dene.';
   }
-  return text || 'Supabase bağlantısı kurulamadı.';
+  return text || 'Bağlantı kurulamadı.';
 }
 
 async function supabaseRequest(path, options = {}) {
@@ -1965,11 +1968,11 @@ function setAccountState(text, tone = '') {
 function renderSupabaseAccount() {
   const session = readSupabaseSession();
   if (!session) {
-    setAccountState('Oturum yok; ilk eşitlemede cihaz oturumu açılır.');
+    setAccountState('Giriş yapılmadı.');
   } else if (session.anonymous) {
-    setAccountState(`Cihaz oturumu (anonim) · ${String(session.user_id || '').slice(0, 8)}…`, 'ready');
+    setAccountState('Giriş yapılmadı · sonuçlar yalnız bu bilgisayarda.', 'ready');
   } else {
-    setAccountState(`Ortak hesap · ${session.email || String(session.user_id || '').slice(0, 8)}`, 'ready');
+    setAccountState(`Giriş yapıldı · ${session.email || 'hesap'}`, 'ready');
   }
 }
 
@@ -1980,7 +1983,7 @@ async function adoptSupabaseSession(session, message) {
   localStorage.removeItem(backtestStoreKey);
   renderBacktestMemory();
   renderSupabaseAccount();
-  setSupabaseState('Kayıtlar yeni oturumla eşitleniyor…');
+  setSupabaseState('Sonuçlar güncelleniyor…');
   await refreshRemoteBacktest(true);
   if (message) setSupabaseState(message, 'ready');
   renderSupabaseAccount();
@@ -1993,10 +1996,10 @@ async function sendOtpCode() {
     setAccountState('Geçerli bir e-posta adresi gir.', 'error');
     return;
   }
-  setAccountState('Kod isteniyor…');
+  setAccountState('Kod gönderiliyor…');
   try {
     await sendEmailOtp(email);
-    setAccountState(`Kod gönderildi · ${email}. E-postadaki kodu gir.`, 'ready');
+    setAccountState(`Kod gönderildi · ${email}. E-postana bak.`, 'ready');
   } catch (error) {
     setAccountState(supabaseMessage(error), 'error');
   }
@@ -2015,12 +2018,12 @@ async function verifyOtpCode() {
     setAccountState('Geçerli bir e-posta adresi gir.', 'error');
     return;
   }
-  setAccountState('Kod doğrulanıyor…');
+  setAccountState('Kod kontrol ediliyor…');
   try {
     const payload = await verifyEmailOtp(email, code);
     if (!payload?.access_token) throw new Error('Kod doğrulanamadı.');
     if (codeInput) codeInput.value = '';
-    await adoptSupabaseSession(sessionFromAuth(payload), `Ortak hesaba bağlandı · ${payload.user?.email || email}.`);
+    await adoptSupabaseSession(sessionFromAuth(payload), `Giriş yapıldı · ${payload.user?.email || email}.`);
   } catch (error) {
     setAccountState(supabaseMessage(error), 'error');
   }
@@ -2028,7 +2031,7 @@ async function verifyOtpCode() {
 
 async function signOutSupabase() {
   const session = readSupabaseSession();
-  setAccountState('Oturum kapatılıyor…');
+  setAccountState('Çıkış yapılıyor…');
   if (session && !session.anonymous) {
     try {
       await authRequest('logout', {}, session.access_token);
@@ -2036,7 +2039,7 @@ async function signOutSupabase() {
       /* the local sign-out still goes through */
     }
   }
-  await adoptSupabaseSession(null, 'Cihaz oturumuna dönüldü.');
+  await adoptSupabaseSession(null, 'Çıkış yapıldı; sonuçlar yalnız bu bilgisayarda.');
 }
 
 function setSupabaseState(text, tone = '') {
@@ -2048,7 +2051,7 @@ function setSupabaseState(text, tone = '') {
 }
 
 async function pullRemoteBacktest() {
-  setSupabaseState('Kayıtlar Supabase’ten alınıyor…');
+  setSupabaseState('Sonuçlar güncelleniyor…');
   try {
     const response = await supabaseRequest(`${supabaseTable}?select=symbol,interval,best,avg_r,trades,candles,systems,tested_at`);
     const rows = await response.json();
@@ -2074,7 +2077,7 @@ async function pullRemoteBacktest() {
     }
     localStorage.setItem(backtestStoreKey, JSON.stringify(store));
     renderBacktestMemory();
-    setSupabaseState(merged ? `${merged} kayıt Supabase’ten güncellendi.` : 'Supabase güncel; yerel kayıtlar daha yeni.', 'ready');
+    setSupabaseState(merged ? `${merged} sonuç güncellendi.` : 'Her şey güncel.', 'ready');
     return true;
   } catch (error) {
     setSupabaseState(supabaseMessage(error), 'error');
@@ -2111,10 +2114,10 @@ function watchRemoteRefresh() {
 
 async function pushRemoteBacktest(entry) {
   if (!isValidBacktestRecord(entry)) {
-    setSupabaseState('Geçersiz geri test sonucu gönderilmedi.', 'error');
+    setSupabaseState('Bu sonuç kaydedilmedi.', 'error');
     return;
   }
-  setSupabaseState('Sonuç Supabase’e yazılıyor…');
+  setSupabaseState('Kaydediliyor…');
   try {
     await supabaseRequest(`${supabaseTable}?on_conflict=user_id,symbol,interval`, {
       method: 'POST',
@@ -2132,7 +2135,7 @@ async function pushRemoteBacktest(entry) {
       }]),
     });
     lastRemotePullAt = Date.now();
-    setSupabaseState(`Sonuç Supabase’e kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
+    setSupabaseState(`Kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
   } catch (error) {
     setSupabaseState(supabaseMessage(error), 'error');
   }

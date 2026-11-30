@@ -227,25 +227,26 @@
             <label class="select-wrap"><span>Mum rengi</span><select id="candle-colors" aria-label="Mum renk şeması"><option value="default" selected>Varsayılan (Yeşil/Kırmızı)</option><option value="blue-red">Mavi/Kırmızı</option><option value="green-red-traditional">Yeşil/Kırmızı (Geleneksel)</option></select></label>
           </div>
           <div class="settings-section">
-            <h3>Geri test deposu (Supabase)</h3>
-            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur. Uygulama kendi projesine (kcpbggexmswqnvpvnvxy.supabase.co) otomatik bağlanır; adres ve publishable anahtar uygulamada gömülüdür, değiştirilemez. Satırlar anonim oturumla auth.uid() üzerinden korunur.</p>
-            <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Eşitleniyor…</span></div>
+            <h3>Test sonuçları</h3>
+            <p class="settings-desc">Yaptığın geri testlerin özeti burada saklanır. Giriş yaparsan diğer bilgisayarlarda da aynı sonuçları görürsün.</p>
+            <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Güncelleniyor…</span></div>
             <div class="dialog-actions"><button class="secondary-button" id="sync-supabase" type="button">Şimdi eşitle</button></div>
           </div>
           <div class="settings-section">
-            <h3>Ortak hesap (e-posta kodu)</h3>
-            <p class="settings-desc">Giriş yapmazsan cihaz kendi anonim oturumunu kullanır. Aynı e-posta ile giriş yapan cihazlar tek havuzu paylaşır; her iki durumda da satırlar auth.uid() ile korunur. Hesaba geçerken bu cihazın anonim havuzu hesaba taşınmaz. E-postada 6 haneli kod yoksa bağlantının tamamını kopyalayıp koda yapıştır (tıklama, kopyala).</p>
+            <h3>Hesap</h3>
+            <p class="settings-desc">Giriş yapmazsan sonuçlar yalnız bu bilgisayarda kalır. E-postanı yaz, gelen kodu gir; aynı e-postayla giriş yaptığın her bilgisayar aynı sonuçları görür.</p>
             <div class="form-row">
               <label class="key-label" for="supabase-email">E-posta</label>
               <input id="supabase-email" type="email" placeholder="ornek@eposta.com" autocomplete="off"/>
             </div>
-            <div class="dialog-actions"><button class="secondary-button" id="send-otp" type="button">Kod gönder</button><button class="secondary-button" id="signout-supabase" type="button">Oturumu kapat</button></div>
+            <div class="dialog-actions"><button class="secondary-button" id="send-otp" type="button">Kod gönder</button><button class="secondary-button" id="signout-supabase" type="button">Çıkış yap</button></div>
             <div class="form-row">
-              <label class="key-label" for="supabase-otp">E-postadaki kod veya bağlantı</label>
-              <input id="supabase-otp" type="text" inputmode="numeric" placeholder="123456 ya da e-postadaki bağlantı" autocomplete="one-time-code"/>
+              <label class="key-label" for="supabase-otp">Gelen kod</label>
+              <input id="supabase-otp" type="text" placeholder="6 haneli kod" autocomplete="one-time-code"/>
             </div>
-            <div class="dialog-actions"><button class="primary-button" id="verify-otp" type="button">Kodu doğrula</button></div>
-            <div class="key-state" id="supabase-account"><span class="status-dot"></span><span>Oturum yok; ilk eşitlemede cihaz oturumu açılır.</span></div>
+            <p class="settings-hint">Kod gelmediyse e-postadaki bağlantıyı kopyalayıp buraya yapıştır.</p>
+            <div class="dialog-actions"><button class="primary-button" id="verify-otp" type="button">Giriş yap</button></div>
+            <div class="key-state" id="supabase-account"><span class="status-dot"></span><span>Giriş yapılmadı.</span></div>
           </div>
           <div class="settings-section">
             <h3>Bölge</h3>
