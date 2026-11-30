@@ -1348,12 +1348,54 @@ function findOrderBlock(bars, direction) {
    fixed reward multiple. Every system pays the same costs, so the ranking is
    about the setup, not about tuning. */
 const backtestSettings = { limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10 };
+
+/* A run has to be complete and in range to count as a record, in both
+   directions: a malformed row is neither written to the table nor merged into
+   the learned weights, and stale junk is dropped when the store is read. */
+const backtestIntervalKeys = ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'];
+const backtestSymbolPattern = /^[A-Z0-9.^=_-]{1,32}$/;
+const backtestLimits = { trades: 100000, candles: 20000, avgR: 10, best: 40, systems: 20 };
+
+function isValidBacktestRecord(record) {
+  if (!record || typeof record !== 'object') return false;
+  if (typeof record.symbol !== 'string' || !backtestSymbolPattern.test(record.symbol)) return false;
+  if (!backtestIntervalKeys.includes(record.interval)) return false;
+  if (record.best !== null && record.best !== undefined) {
+    if (typeof record.best !== 'string' || !record.best.length || record.best.length > backtestLimits.best) return false;
+  }
+  if (record.avgR !== null && record.avgR !== undefined) {
+    if (!Number.isFinite(record.avgR) || Math.abs(record.avgR) > backtestLimits.avgR) return false;
+  }
+  if (!Number.isInteger(record.trades) || record.trades < 0 || record.trades > backtestLimits.trades) return false;
+  if (!Number.isInteger(record.candles) || record.candles <= 0 || record.candles > backtestLimits.candles) return false;
+  const systems = record.systems;
+  if (!systems || typeof systems !== 'object' || Array.isArray(systems)) return false;
+  const stats = Object.values(systems);
+  if (stats.length > backtestLimits.systems) return false;
+  for (const item of stats) {
+    if (!item || typeof item !== 'object') return false;
+    if (!Number.isInteger(item.count) || item.count < 0 || item.count > backtestLimits.trades) return false;
+    if (!Number.isFinite(item.avgR) || Math.abs(item.avgR) > backtestLimits.avgR) return false;
+    if (!Number.isFinite(item.winRate) || item.winRate < 0 || item.winRate > 100) return false;
+  }
+  return true;
+}
+
 const backtestStoreKey = 'piyasa:backtest';
 
 function loadBacktestStore() {
   try {
-    const store = JSON.parse(localStorage.getItem(backtestStoreKey) || '{}');
-    return store && typeof store === 'object' ? store : {};
+    const parsed = JSON.parse(localStorage.getItem(backtestStoreKey) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const store = {};
+    for (const [key, entry] of Object.entries(parsed)) {
+      const [symbol, interval] = key.split('|');
+      if (isValidBacktestRecord({ ...entry, symbol, interval })) store[key] = entry;
+    }
+    if (Object.keys(store).length !== Object.keys(parsed).length) {
+      localStorage.setItem(backtestStoreKey, JSON.stringify(store));
+    }
+    return store;
   } catch {
     return {};
   }
@@ -1716,10 +1758,15 @@ function rememberBacktest(results, bars) {
       }])),
       at: Date.now(),
     };
+    const record = { ...entry, symbol: state.symbol, interval: state.interval };
+    if (!isValidBacktestRecord(record)) {
+      setSupabaseState('Geri test sonucu doğrulanamadı; kaydedilmedi.', 'error');
+      return;
+    }
     store[`${state.symbol}|${state.interval}`] = entry;
     localStorage.setItem(backtestStoreKey, JSON.stringify(store));
     renderBacktestMemory();
-    void pushRemoteBacktest({ ...entry, symbol: state.symbol, interval: state.interval });
+    void pushRemoteBacktest(record);
   } catch {
     /* the stored profile is a convenience, not a requirement */
   }
@@ -1882,14 +1929,16 @@ async function pullRemoteBacktest() {
       const at = row.tested_at ? Date.parse(row.tested_at) : 0;
       const local = store[key];
       if (local && Number.isFinite(local.at) && local.at >= at) continue;
-      store[key] = {
+      const entry = {
         best: row.best ?? null,
         avgR: row.avg_r === null || row.avg_r === undefined ? null : Number(row.avg_r),
-        trades: Number(row.trades) || 0,
-        candles: Number(row.candles) || 0,
+        trades: Number(row.trades),
+        candles: Number(row.candles),
         systems: row.systems || {},
         at: Number.isFinite(at) ? at : Date.now(),
       };
+      if (!isValidBacktestRecord({ ...entry, symbol: row.symbol, interval: row.interval })) continue;
+      store[key] = entry;
       merged += 1;
     }
     localStorage.setItem(backtestStoreKey, JSON.stringify(store));
@@ -1932,6 +1981,10 @@ function watchRemoteRefresh() {
 async function pushRemoteBacktest(entry) {
   if (!supabaseConfig()) {
     setSupabaseState('Kayıt yalnız bu bilgisayarda tutuldu; Supabase bağlı değil.');
+    return;
+  }
+  if (!isValidBacktestRecord(entry)) {
+    setSupabaseState('Geçersiz geri test sonucu gönderilmedi.', 'error');
     return;
   }
   setSupabaseState('Sonuç Supabase’e yazılıyor…');

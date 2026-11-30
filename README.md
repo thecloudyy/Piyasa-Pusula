@@ -40,6 +40,8 @@ Kurulum:
 
 1. **Authentication → Providers → Anonymous sign-ins** anahtarını açın.
 2. **SQL Editor**'de [supabase/schema.sql](supabase/schema.sql) dosyasını çalıştırın. Tabloyu daha önce oluşturduysanız [supabase/migrate-auth.sql](supabase/migrate-auth.sql) dosyasını çalıştırın; sahipsiz eski satırlar RLS yüzünden görünmez olur.
+Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum aralığı listesi, işlem/mum sayısı aralıkları, ortalama R sınırı ve `systems` alanının nesne olması. Uygulama aynı kuralları göndermeden önce ve çekerken de uygular; geçersiz eski satırlar için [supabase/migrate-validation.sql](supabase/migrate-validation.sql) dosyasını çalıştırın.
+
 3. **Project Settings → API** bölümündeki proje URL'sini ve **publishable** anahtarını (`sb_publishable_…`, eski adı `anon public`) uygulamada **Ayarlar → Uygulama → Geri test deposu** alanlarına girip kaydedin. Secret/service_role anahtarını uygulamaya girmeyin.
 
 Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Anonim oturum cihaz başına ayrı olduğu için öğrenilen ağırlıklar cihazlar arasında paylaşılmaz; ortak havuz istenirse Supabase Auth üzerinden e-posta ile oturum açıp aynı kullanıcıya bağlanmak gerekir.
