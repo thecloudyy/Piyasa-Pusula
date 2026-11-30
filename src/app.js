@@ -1902,6 +1902,17 @@ async function pullRemoteBacktest() {
   }
 }
 
+/* Opening the settings or the backtest panel refreshes the shared records, so
+   a machine picks up another device's newer runs without a restart. */
+let supabasePullPromise = null;
+
+function refreshRemoteBacktest() {
+  if (!supabasePullPromise) {
+    supabasePullPromise = pullRemoteBacktest().finally(() => { supabasePullPromise = null; });
+  }
+  return supabasePullPromise;
+}
+
 async function pushRemoteBacktest(entry) {
   if (!supabaseConfig()) {
     setSupabaseState('Kayıt yalnız bu bilgisayarda tutuldu; Supabase bağlı değil.');
@@ -1942,7 +1953,7 @@ function saveSupabaseSettings() {
   const previous = supabaseConfig();
   if (!previous || previous.url !== url || previous.key !== key) writeSupabaseSession(null);
   localStorage.setItem(supabaseConfigKey, JSON.stringify({ url, key }));
-  void pullRemoteBacktest();
+  void refreshRemoteBacktest();
 }
 
 function renderBacktestMemory() {
@@ -2181,6 +2192,7 @@ function populateSettingsModels(models = FALLBACK_AI_MODELS, defaultModel) {
 function openSettings() {
   ui.settings.showModal();
   ui.apiKey.value = '';
+  void refreshRemoteBacktest();
   void refreshAiStatus();
   populateSettingsModels(state.aiModels.length ? state.aiModels : FALLBACK_AI_MODELS);
   document.querySelector('#default-method').value = state.method;
@@ -2323,6 +2335,7 @@ function registerEvents() {
   });
   document.querySelector('#open-backtest')?.addEventListener('click', () => {
     renderBacktestMemory();
+    void refreshRemoteBacktest();
     const dialog = document.querySelector('#backtest-dialog');
     if (dialog && !dialog.open) dialog.showModal();
   });
@@ -2590,7 +2603,7 @@ async function init() {
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();
   renderMarketList();
-  void pullRemoteBacktest();
+  void refreshRemoteBacktest();
   updateClock();
   window.setInterval(updateClock, 1000);
   void refreshAiStatus();
