@@ -256,6 +256,7 @@ async fn fetch_kline_batch(
         ("bybit", "30m") => "30",
         ("bybit", "1h") => "60",
         ("bybit", "4h") => "240",
+        ("bybit", "1d") => "D",
         _ => return Err("Bu kaynakta seçili mum aralığı desteklenmiyor.".to_string()),
     };
 

@@ -760,7 +760,7 @@ async function fetchTradingViewQuote(tvSymbol) {
 }
 
 async function fetchBybitCandles(symbol, interval) {
-  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' };
+  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
   const response = await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${map[interval]}&limit=200`);
   if (!response.ok) throw new Error(`Bybit ${response.status}`);
   const body = await response.json();
@@ -1657,7 +1657,7 @@ async function fetchBacktestHistory(limit) {
       return rows.map((row) => normalizeCandle({ time: Number(row[0]) / 1000, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] }));
     });
   }
-  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' };
+  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
   if (!map[state.interval]) throw new Error('Bu mum aralığında geri test için geçmiş yok.');
   return collect(async (end) => {
     const window = end ? `&end=${end}` : '';
