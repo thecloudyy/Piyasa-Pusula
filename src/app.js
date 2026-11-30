@@ -919,8 +919,10 @@ function connectSocket(requestId) {
     if (requestId !== state.requestId) return socket.close();
     state.retryCount = 0;
     if (state.source !== 'tv') setStatus('stale', 'Akış açık · ilk tick bekleniyor');
-    if (state.source === 'bybit') {
-      const interval = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240' }[state.interval];
+    // Every Bybit socket needs its subscription, including the spot screen: its
+    // chart is fed by Bybit while the price itself comes from TradingView.
+    if (state.source !== 'binance') {
+      const interval = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' }[state.interval];
       const streamSymbol = state.socketSymbol || state.symbol;
       socket.send(JSON.stringify({ op: 'subscribe', args: [`kline.${interval}.${streamSymbol}`, `publicTrade.${streamSymbol}`] }));
       state.heartbeatTimer = window.setInterval(() => {
