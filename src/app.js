@@ -1704,7 +1704,7 @@ function rememberBacktest(results, bars) {
   try {
     const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0);
     const store = loadBacktestStore();
-    store[`${state.symbol}|${state.interval}`] = {
+    const entry = {
       best: best ? best.name : null,
       avgR: best ? Number(best.stats.avgR.toFixed(3)) : null,
       trades: best ? best.stats.count : 0,
@@ -1716,11 +1716,149 @@ function rememberBacktest(results, bars) {
       }])),
       at: Date.now(),
     };
+    store[`${state.symbol}|${state.interval}`] = entry;
     localStorage.setItem(backtestStoreKey, JSON.stringify(store));
     renderBacktestMemory();
+    void pushRemoteBacktest({ ...entry, symbol: state.symbol, interval: state.interval });
   } catch {
     /* the stored profile is a convenience, not a requirement */
   }
+}
+
+/* ── Supabase deposu ───────────────────────────────────────
+   The learned profiles are the only state worth keeping, so they live in one
+   Postgres table and every device reads the same rows. Local storage stays the
+   working copy: a missing URL, an offline machine or a failed request never
+   blocks a backtest. The anon key is public by design, which is why the table
+   is written through it and scoped by a device id instead of a login. */
+const supabaseConfigKey = 'piyasa:supabase';
+const supabaseDeviceKey = 'piyasa:device';
+const supabaseTable = 'backtest_runs';
+
+function supabaseConfig() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(supabaseConfigKey) || 'null');
+    if (!saved?.url || !saved?.key) return null;
+    return { url: String(saved.url).trim().replace(/\/+$/, ''), key: String(saved.key).trim() };
+  } catch {
+    return null;
+  }
+}
+
+function supabaseDeviceId() {
+  let device = localStorage.getItem(supabaseDeviceKey);
+  if (!device) {
+    device = window.crypto?.randomUUID
+      ? window.crypto.randomUUID()
+      : `device-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    localStorage.setItem(supabaseDeviceKey, device);
+  }
+  return device;
+}
+
+async function supabaseRequest(path, options = {}) {
+  const config = supabaseConfig();
+  if (!config) throw new Error('Supabase adresi girilmedi.');
+  const response = await fetch(`${config.url}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Supabase ${response.status}${detail ? ` · ${detail.slice(0, 120)}` : ''}`);
+  }
+  return response;
+}
+
+function setSupabaseState(text, tone = '') {
+  const element = document.querySelector('#supabase-state');
+  if (!element) return;
+  element.className = `key-state ${tone}`.trim();
+  const label = element.lastElementChild;
+  if (label) label.textContent = text;
+}
+
+async function pullRemoteBacktest() {
+  if (!supabaseConfig()) {
+    setSupabaseState('Bağlı değil; kayıtlar yalnız bu bilgisayarda.');
+    return false;
+  }
+  setSupabaseState('Kayıtlar Supabase’ten alınıyor…');
+  try {
+    const response = await supabaseRequest(`${supabaseTable}?select=symbol,interval,best,avg_r,trades,candles,systems,tested_at`);
+    const rows = await response.json();
+    const store = loadBacktestStore();
+    let merged = 0;
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (!row?.symbol || !row?.interval) continue;
+      const key = `${row.symbol}|${row.interval}`;
+      const at = row.tested_at ? Date.parse(row.tested_at) : 0;
+      const local = store[key];
+      if (local && Number.isFinite(local.at) && local.at >= at) continue;
+      store[key] = {
+        best: row.best ?? null,
+        avgR: row.avg_r === null || row.avg_r === undefined ? null : Number(row.avg_r),
+        trades: Number(row.trades) || 0,
+        candles: Number(row.candles) || 0,
+        systems: row.systems || {},
+        at: Number.isFinite(at) ? at : Date.now(),
+      };
+      merged += 1;
+    }
+    localStorage.setItem(backtestStoreKey, JSON.stringify(store));
+    renderBacktestMemory();
+    setSupabaseState(merged ? `${merged} kayıt Supabase’ten güncellendi.` : 'Supabase güncel; yerel kayıtlar daha yeni.', 'ready');
+    return true;
+  } catch (error) {
+    setSupabaseState(String(error?.message || error || 'Supabase bağlantısı kurulamadı.'), 'error');
+    return false;
+  }
+}
+
+async function pushRemoteBacktest(entry) {
+  if (!supabaseConfig()) {
+    setSupabaseState('Kayıt yalnız bu bilgisayarda tutuldu; Supabase bağlı değil.');
+    return;
+  }
+  setSupabaseState('Sonuç Supabase’e yazılıyor…');
+  try {
+    await supabaseRequest(`${supabaseTable}?on_conflict=device,symbol,interval`, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{
+        device: supabaseDeviceId(),
+        symbol: entry.symbol,
+        interval: entry.interval,
+        best: entry.best,
+        avg_r: entry.avgR,
+        trades: entry.trades,
+        candles: entry.candles,
+        systems: entry.systems,
+        tested_at: new Date(entry.at).toISOString(),
+      }]),
+    });
+    setSupabaseState(`Sonuç Supabase’e kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
+  } catch (error) {
+    setSupabaseState(String(error?.message || error || 'Supabase’e yazılamadı.'), 'error');
+  }
+}
+
+function saveSupabaseSettings() {
+  const urlInput = document.querySelector('#supabase-url');
+  const keyInput = document.querySelector('#supabase-key');
+  const url = String(urlInput?.value || '').trim().replace(/\/+$/, '');
+  const key = String(keyInput?.value || '').trim();
+  if (!/^https:\/\/[^\s]+$/i.test(url) || !key) {
+    setSupabaseState('Proje URL’si https:// ile başlamalı ve anon anahtarı girilmeli.', 'error');
+    return;
+  }
+  localStorage.setItem(supabaseConfigKey, JSON.stringify({ url, key }));
+  void pullRemoteBacktest();
 }
 
 function renderBacktestMemory() {
@@ -1976,6 +2114,12 @@ function openSettings() {
   if (yahooRefresh) yahooRefresh.value = String(state.yahooRefreshMs);
   const cryptoSource = document.querySelector('#default-crypto-source');
   if (cryptoSource) cryptoSource.value = state.preferredCryptoSource;
+  const supabase = supabaseConfig();
+  const supabaseUrl = document.querySelector('#supabase-url');
+  const supabaseKey = document.querySelector('#supabase-key');
+  if (supabaseUrl) supabaseUrl.value = supabase?.url || '';
+  if (supabaseKey) supabaseKey.value = supabase?.key || '';
+  if (!supabase) setSupabaseState('Bağlı değil; kayıtlar yalnız bu bilgisayarda.');
 }
 
 async function saveAiKey() {
@@ -2313,6 +2457,10 @@ function parseCustomSymbol(query) {
     }
   });
 
+  // Settings: Supabase backtest store
+  const saveSupabase = document.querySelector('#save-supabase');
+  if (saveSupabase) saveSupabase.addEventListener('click', saveSupabaseSettings);
+
   // Settings: Add custom symbol
   const addCustomSymbol = document.querySelector('#add-custom-symbol');
   if (addCustomSymbol) {
@@ -2358,6 +2506,7 @@ async function init() {
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();
   renderMarketList();
+  void pullRemoteBacktest();
   updateClock();
   window.setInterval(updateClock, 1000);
   void refreshAiStatus();

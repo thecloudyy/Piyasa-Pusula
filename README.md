@@ -30,6 +30,14 @@ BIST ve dünya endeksleri Yahoo Finance'ten alınır; Yahoo verisi gecikmeli old
 
 Ayarlar penceresinden uyumlu API anahtarını uygulamanın Windows Kimlik Bilgisi Yöneticisi'ne kaydedin. Uygulama anahtarı kaynak koduna yazmaz, web katmanına döndürmez. Sağlayıcı adresi `https://gpt.crax.lol/v1` olarak sabittir. Bağlantı denetimi anahtarın kabul edilmesini ve sağlayıcının model listesini doğrular. API anahtarının sağlayıcı hesabında kullanılabilir olduğundan emin olun.
 
+## Geri test deposu (Supabase)
+
+Geri test, seçili sembolün son 5.000 mumunu sırayla oynatır; FVG, order block, arz/talep, EMA 9/21, RSI 14, MACD ve VWAP kurulumlarını aynı ATR stopu ve 2R hedefiyle ölçer. Ölçülen ortalama R, canlı işlem puanında kurulum ağırlığına dönüşür; aynı mumda iki seviye de görülürse işlem zarar sayılır ve pozisyonlar üst üste binmez.
+
+Öğrenilen profiller Supabase'teki `public.backtest_runs` tablosunda tutulur. Kurulum: Supabase panelinde **SQL Editor**'e [supabase/schema.sql](supabase/schema.sql) dosyasını yapıştırıp çalıştırın, ardından **Project Settings → API** bölümündeki proje URL'sini ve `anon public` anahtarını uygulamada **Ayarlar → Uygulama → Geri test deposu** alanlarına girip kaydedin. Tablo herkese açıktır (uygulama oturum açmaz); anon anahtarı zaten istemciyle dağıtılır, bu yüzden tabloya kişisel veri koymayın.
+
+Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açılışta Supabase'teki daha yeni kayıtlar yerel kayıtların üzerine yazılır. Mum geçmişi saklanmaz, her test çalışmasında sağlayıcıdan yeniden çekilir. Masaüstü uygulamasının CSP'si yalnızca `https://*.supabase.co` adreslerine izin verir.
+
 ## GitHub güncelleyicisi
 
 `.github/workflows/release.yml`, `v*` etiketleri gönderildiğinde Windows yükleyicisini derler, imzalı updater dosyalarını üretir ve GitHub Release'e `latest.json` ile yükler. Tauri updater imza doğrulamasını zorunlu tutar.

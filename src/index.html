@@ -227,6 +227,20 @@
             <label class="select-wrap"><span>Mum rengi</span><select id="candle-colors" aria-label="Mum renk şeması"><option value="default" selected>Varsayılan (Yeşil/Kırmızı)</option><option value="blue-red">Mavi/Kırmızı</option><option value="green-red-traditional">Yeşil/Kırmızı (Geleneksel)</option></select></label>
           </div>
           <div class="settings-section">
+            <h3>Geri test deposu (Supabase)</h3>
+            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur ve cihazlar arasında paylaşılır. Tabloyu depodaki supabase/schema.sql ile bir kez oluştur; buraya yalnızca proje URL’si ve public anon anahtarı girilir.</p>
+            <div class="form-row">
+              <label class="key-label" for="supabase-url">Proje URL</label>
+              <input id="supabase-url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off"/>
+            </div>
+            <div class="form-row">
+              <label class="key-label" for="supabase-key">Anon anahtarı</label>
+              <input id="supabase-key" type="password" placeholder="eyJhbGciOi…" autocomplete="off"/>
+            </div>
+            <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Bağlı değil; kayıtlar yalnız bu bilgisayarda.</span></div>
+            <div class="dialog-actions"><button class="primary-button" id="save-supabase" type="button">Kaydet ve eşitle</button></div>
+          </div>
+          <div class="settings-section">
             <h3>Bölge</h3>
             <p class="settings-desc">Saatler Türkiye saatiyle (UTC+3) gösterilir.</p>
           </div>

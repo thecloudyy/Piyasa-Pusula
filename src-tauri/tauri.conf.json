@@ -12,7 +12,7 @@
   "app": {
     "withGlobalTauri": true,
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self' data:; connect-src ipc: http://ipc.localhost https://ipc.localhost wss://stream.binance.com:9443 wss://data-stream.binance.vision wss://stream.bybit.tr wss://stream.bybit.com"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self' data:; connect-src ipc: http://ipc.localhost https://ipc.localhost https://*.supabase.co wss://stream.binance.com:9443 wss://data-stream.binance.vision wss://stream.bybit.tr wss://stream.bybit.com"
     },
     "windows": [
       {
