@@ -1804,6 +1804,7 @@ function supabaseDeviceId() {
   return device;
 }
 
+const supabaseAppLink = 'piyasapusula://auth/callback';
 const supabaseSessionKey = 'piyasa:supabase-session';
 
 function readSupabaseSession() {
@@ -1851,7 +1852,10 @@ async function authRequest(path, body, token = null) {
 }
 
 async function sendEmailOtp(email) {
-  await authRequest('otp', { email, create_user: true, gotrue_meta_security: {} });
+  // The mail link opens the app itself through its own scheme, so the browser
+  // never stands between the click and the signed-in window.
+  const redirect = encodeURIComponent(supabaseAppLink);
+  await authRequest(`otp?redirect_to=${redirect}`, { email, create_user: true, gotrue_meta_security: {} });
 }
 
 const authVerifyTypes = ['signup', 'magiclink', 'invite', 'recovery', 'email_change', 'email'];
@@ -1899,6 +1903,30 @@ async function adoptTokenSession(tokens) {
 
 /* The app window itself may be the address a link redirected to, so a fresh
    address is read once on start-up and its tokens are taken out of the bar. */
+/* The app window itself may be the address a link redirected to, so a fresh
+   address is read once on start-up and its tokens are taken out of the bar. */
+async function adoptLinkUrl(url) {
+  const tokens = sessionFromLink(String(url || ''));
+  if (!tokens) return false;
+  try {
+    await adoptTokenSession(tokens);
+    return true;
+  } catch (error) {
+    setAccountState(supabaseMessage(error), 'error');
+    return false;
+  }
+}
+
+/* A click on the mail link launches (or wakes) the app with the tokens as its
+   argument, so the sign-in happens without copying anything. */
+function watchAuthLink() {
+  if (!invoke) return;
+  window.__TAURI__?.event?.listen?.('auth-link', (event) => void adoptLinkUrl(event?.payload));
+  Promise.resolve(invoke('take_auth_link'))
+    .then((url) => (url ? adoptLinkUrl(url) : null))
+    .catch(() => {});
+}
+
 async function adoptAddressSession() {
   const tokens = sessionFromLink(window.location.href);
   if (!tokens) return false;
@@ -2857,6 +2885,7 @@ async function init() {
   watchRemoteRefresh();
   window.addEventListener('hashchange', () => void adoptAddressSession());
   void adoptAddressSession();
+  watchAuthLink();
   renderMarketList();
   void refreshRemoteBacktest(true);
   updateClock();

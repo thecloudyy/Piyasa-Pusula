@@ -48,7 +48,9 @@ Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. 
 
 **Ortak hesap (e-posta kodu).** Ayarlar → Uygulama → Ortak hesap bölümünde e-posta girip **Kod gönder**'e basın, e-postadaki 6 haneli kodu (ya da bağlantının tamamını) **Kodu doğrula** ile onaylayın. Aynı e-posta ile giriş yapan tüm cihazlar aynı `auth.uid()` altında toplanır ve tek havuzu paylaşır.
 
-E-postada kod görmek için Supabase'de **Authentication → Emails** altındaki **Confirm signup** ve **Magic Link** şablonlarına `{{ .Token }}` ekleyin: yeni adresler "Confirm signup", mevcut adresler "Magic Link" şablonunu alır. Şablonu değiştirmezseniz e-postada yalnız bağlantı olur; bağlantıya **tıklamadan** kopyalayıp kod alanına yapıştırın (uygulama `type=signup`/`magiclink` ayrımını kendisi yapar). Bağlantıya tıklarsanız oturum tarayıcıda açılır, uygulamada açılmaz.
+**Bağlantıya tıklayarak giriş.** Uygulama `piyasapusula://auth/callback` şemasını işletim sistemine kaydeder (kurulumda, geliştirmede açılışta), bu yüzden e-postadaki bağlantıya tıklamak uygulamayı açar ve giriş orada tamamlanır; uygulama zaten açıksa ikinci pencere açılmaz, mevcut pencereye oturum verilir. Bunun çalışması için Supabase'de **Authentication → URL Configuration → Redirect URLs** listesine `piyasapusula://auth/callback` eklenmelidir; eklenmezse Supabase Site URL'ye döner ve bağlantı tarayıcıda açılır (o zaman adres çubuğundaki `…/#access_token=…` adresini kod alanına yapıştırmak da girişi tamamlar).
+
+E-postada 6 haneli kod da görmek için **Authentication → Emails** altındaki **Confirm signup** ve **Magic Link** şablonlarına `{{ .Token }}` ekleyin: yeni adresler "Confirm signup", mevcut adresler "Magic Link" şablonunu alır. Kod, bağlantının tamamı ve bağlantının düştüğü adres kod alanına yapıştırılabilir (uygulama `type=signup`/`magiclink` ayrımını kendisi yapar).
 
 **Oturumu kapat** cihazı yeniden anonim oturuma döndürür. Hesaba geçerken cihazın anonim havuzu hesaba taşınmaz, yerel önbellek yeni sahibinin kayıtlarıyla yeniden kurulur.
 

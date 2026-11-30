@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Deserialize)]
 struct YahooChartResponse {
@@ -1161,12 +1162,68 @@ fn score_signal(latest: &Candle, volume_ratio: Option<f64>) -> Signal {
     }
 }
 
+/// A signed-in mail link opens the app through the registered `piyasapusula`
+/// scheme, so the browser step disappears: the tokens arrive as the launch
+/// argument and are handed to the frontend.
+const APP_SCHEME: &str = "piyasapusula://";
+
+struct AuthLink(std::sync::Mutex<Option<String>>);
+
+fn auth_link_in(argv: &[String]) -> Option<String> {
+    argv.iter()
+        .find(|arg| arg.starts_with(APP_SCHEME))
+        .cloned()
+}
+
+fn stash_auth_link(app: &tauri::AppHandle, link: String) {
+    if let Some(state) = app.try_state::<AuthLink>() {
+        if let Ok(mut pending) = state.0.lock() {
+            *pending = Some(link.clone());
+        }
+    }
+    let _ = app.emit("auth-link", link);
+}
+
+/// The frontend asks once on start-up whether the app was opened by a link.
+#[tauri::command]
+fn take_auth_link(state: tauri::State<'_, AuthLink>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut pending| pending.take())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // A second launch (a link click while the app is open) hands its argument
+    // over instead of opening another window.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(link) = auth_link_in(&argv) {
+                stash_auth_link(app, link);
+            }
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .manage(AuthLink(std::sync::Mutex::new(auth_link_in(
+            &std::env::args().collect::<Vec<_>>(),
+        ))))
+        .setup(|app| {
+            // The installer registers the scheme in a release build; during
+            // development the registry entry is made here instead.
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("bağlantı şeması kaydedilemedi: {error}");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            take_auth_link,
             fetch_market_data,
             fetch_intraday_candles,
             fetch_history,
