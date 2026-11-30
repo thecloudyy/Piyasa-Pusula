@@ -1,5 +1,20 @@
 import './styles.css';
 import { check } from '@tauri-apps/plugin-updater';
+import {
+  appLinkScheme,
+  bistHalfDays,
+  bistHolidays,
+  bybitInterval,
+  equityCurve,
+  isValidBacktestRecord,
+  rankScanRows,
+  sampleNote,
+  scoreWaitingNotes,
+  sessionFromLink,
+  splitWalkForward,
+  trustedLinkKind,
+  weightFromStats,
+} from './shared.js';
 import { relaunch } from '@tauri-apps/plugin-process';
 import {
   CandlestickSeries,
@@ -262,6 +277,15 @@ function scheduledMarketOpen(calendar, now = new Date()) {
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   if (['Sat', 'Sun'].includes(values.weekday)) return false;
   const minute = Number(values.hour) * 60 + Number(values.minute);
+  // Borsa Istanbul also closes on public holidays and stops at 13:00 on the
+  // eves of two religious holidays; the calendar below is checked per day.
+  if (calendar === 'bist') {
+    const dateKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: schedule.zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(now);
+    if (bistHolidays[dateKey]) return false;
+    if (bistHalfDays[dateKey]) return minute >= schedule.open && minute < 13 * 60;
+  }
   return minute >= schedule.open && minute < schedule.close;
 }
 
@@ -328,16 +352,6 @@ function renderMarketSession(market, reportedOpen = state.marketOpen) {
     ? 'Saat aralığına göre tahmini durum; borsa tatilleri canlı takvimden doğrulanmadı.'
     : `Yahoo Finance seans bilgisi · ${isOpen ? 'açık' : 'kapalı'}`;
 }
-
-/* The panel stays empty in several different situations, so the list says what
-   it is actually waiting for instead of the same sentence every time. */
-const scoreWaitingNotes = {
-  'Akış bekleniyor': 'Canlı akışa bağlanılıyor…',
-  'Canlı akış bekleniyor': 'Canlı akış bekleniyor…',
-  'Canlı akış kesildi': 'Canlı akış kesildi; yeniden bağlanılıyor…',
-  'Akış durakladı': 'Canlı akış güncellenmiyor; yeni mum bekleniyor.',
-  'Gösterge hazırlanıyor': 'Göstergeler hazırlanıyor; birkaç mum daha gerekiyor.',
-};
 
 function setScoreWaiting(message) {
   ui.scoreNumber.textContent = '—';
@@ -772,8 +786,7 @@ async function fetchTradingViewQuote(tvSymbol) {
 }
 
 async function fetchBybitCandles(symbol, interval) {
-  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
-  const response = await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${map[interval]}&limit=200`);
+  const response = await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${bybitInterval[interval]}&limit=200`);
   if (!response.ok) throw new Error(`Bybit ${response.status}`);
   const body = await response.json();
   const list = body?.result?.list;
@@ -934,7 +947,7 @@ function connectSocket(requestId) {
     // Every Bybit socket needs its subscription, including the spot screen: its
     // chart is fed by Bybit while the price itself comes from TradingView.
     if (state.source !== 'binance') {
-      const interval = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' }[state.interval];
+      const interval = bybitInterval[state.interval];
       const streamSymbol = state.socketSymbol || state.symbol;
       socket.send(JSON.stringify({ op: 'subscribe', args: [`kline.${interval}.${streamSymbol}`, `publicTrade.${streamSymbol}`] }));
       state.heartbeatTimer = window.setInterval(() => {
@@ -1041,6 +1054,7 @@ function acceptLiveBar(bar) {
   state.currentBar = bar;
   state.live = true;
   state.lastTickAt = Date.now();
+  evaluateOpenSignals(bar);
   candleSeries.update(bar);
   volumeSeries.update({ time: bar.time, value: bar.volume, color: bar.close >= bar.open ? 'rgba(72,200,154,.36)' : 'rgba(238,117,109,.36)' });
   const indicators = computeIndicators(state.candles);
@@ -1222,6 +1236,7 @@ function updateScore(indicators) {
   const learned = Object.keys(learnedWeights()).length;
   ui.scoreExplanation.textContent = `${analysis.label} · ${intervalLabels[state.interval]} · ${horizonLabel(state.horizon)}.${learned ? ` ${learned} kurulumun geçmiş test ağırlığı uygulandı.` : ''} Puan, kazanma olasılığı değildir.`;
   renderConfluences(analysis.factors);
+  if (action !== 'HOLD') maybeLogSignal(action, analysis, confidence);
   ui.runAi.disabled = !state.aiReady || state.source === 'yahoo';
 }
 
@@ -1363,38 +1378,6 @@ function findOrderBlock(bars, direction) {
    about the setup, not about tuning. */
 const backtestSettings = { limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10 };
 
-/* A run has to be complete and in range to count as a record, in both
-   directions: a malformed row is neither written to the table nor merged into
-   the learned weights, and stale junk is dropped when the store is read. */
-const backtestIntervalKeys = ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'];
-const backtestSymbolPattern = /^[A-Z0-9.^=_-]{1,32}$/;
-const backtestLimits = { trades: 100000, candles: 20000, avgR: 10, best: 40, systems: 20 };
-
-function isValidBacktestRecord(record) {
-  if (!record || typeof record !== 'object') return false;
-  if (typeof record.symbol !== 'string' || !backtestSymbolPattern.test(record.symbol)) return false;
-  if (!backtestIntervalKeys.includes(record.interval)) return false;
-  if (record.best !== null && record.best !== undefined) {
-    if (typeof record.best !== 'string' || !record.best.length || record.best.length > backtestLimits.best) return false;
-  }
-  if (record.avgR !== null && record.avgR !== undefined) {
-    if (!Number.isFinite(record.avgR) || Math.abs(record.avgR) > backtestLimits.avgR) return false;
-  }
-  if (!Number.isInteger(record.trades) || record.trades < 0 || record.trades > backtestLimits.trades) return false;
-  if (!Number.isInteger(record.candles) || record.candles <= 0 || record.candles > backtestLimits.candles) return false;
-  const systems = record.systems;
-  if (!systems || typeof systems !== 'object' || Array.isArray(systems)) return false;
-  const stats = Object.values(systems);
-  if (stats.length > backtestLimits.systems) return false;
-  for (const item of stats) {
-    if (!item || typeof item !== 'object') return false;
-    if (!Number.isInteger(item.count) || item.count < 0 || item.count > backtestLimits.trades) return false;
-    if (!Number.isFinite(item.avgR) || Math.abs(item.avgR) > backtestLimits.avgR) return false;
-    if (!Number.isFinite(item.winRate) || item.winRate < 0 || item.winRate > 100) return false;
-  }
-  return true;
-}
-
 const backtestStoreKey = 'piyasa:backtest';
 
 function loadBacktestStore() {
@@ -1424,16 +1407,24 @@ function learnedWeights() {
   for (const entry of Object.values(loadBacktestStore())) {
     for (const [id, stats] of Object.entries(entry?.systems || {})) {
       if (!stats || !Number.isFinite(stats.avgR) || stats.count < backtestSettings.minTrades) continue;
-      const bucket = totals[id] || (totals[id] = { sum: 0, count: 0 });
+      const bucket = totals[id] || (totals[id] = { sum: 0, count: 0, testSum: 0, testCount: 0 });
       bucket.sum += stats.avgR * stats.count;
       bucket.count += stats.count;
+      if (Number.isFinite(stats.testAvgR) && Number.isInteger(stats.testCount) && stats.testCount > 0) {
+        bucket.testSum += stats.testAvgR * stats.testCount;
+        bucket.testCount += stats.testCount;
+      }
     }
   }
   const weights = {};
   for (const [id, bucket] of Object.entries(totals)) {
     if (!bucket.count) continue;
-    const avgR = bucket.sum / bucket.count;
-    weights[id] = Math.round(Math.max(0.6, Math.min(1.4, 1 + avgR * 1.5)) * 100) / 100;
+    const weight = weightFromStats({
+      avgR: bucket.sum / bucket.count,
+      testAvgR: bucket.testCount ? bucket.testSum / bucket.testCount : undefined,
+      testCount: bucket.testCount,
+    });
+    if (weight !== null) weights[id] = weight;
   }
   return weights;
 }
@@ -1633,16 +1624,26 @@ function summarizeTrades(trades) {
   };
 }
 
-async function fetchBacktestHistory(limit) {
-  const market = selectedMarket();
+/* The history walk works for any market and interval, so the single-symbol run
+   and the watchlist scan ask for bars through the same path. */
+async function fetchHistoryFor(market, interval, limit) {
   if (!market) return [];
-  if (state.source === 'yahoo') return state.candles.slice();
-  const chartSymbol = state.source === 'tv' ? state.socketSymbol || market.chartSymbol || market.symbol : market.symbol;
-  const venue = state.source === 'tv' ? 'bybit' : state.source;
+  const source = market.sources?.[0] || state.source;
+  if (source === 'yahoo') return market.symbol === state.symbol ? state.candles.slice() : [];
+  const chartSymbol = market.tvSymbol ? market.chartSymbol || market.symbol : market.symbol;
+  const venue = source === 'tv' ? 'bybit' : source;
   if (invoke) {
-    const rows = await invoke('fetch_history', { source: venue, symbol: escapeSymbol(chartSymbol), interval: state.interval, limit });
+    const rows = await invoke('fetch_history', { source: venue, symbol: escapeSymbol(chartSymbol), interval, limit });
     return rows.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
   }
+  return fetchHistoryInBrowser(venue, chartSymbol, interval, limit);
+}
+
+async function fetchBacktestHistory(limit) {
+  return fetchHistoryFor(selectedMarket(), state.interval, limit);
+}
+
+async function fetchHistoryInBrowser(venue, chartSymbol, interval, limit) {
   // The browser fallback mirrors the desktop command: one response holds 1000
   // bars, so walk back with the end cursor until the depth is reached.
   const collect = async (fetchPage) => {
@@ -1663,22 +1664,53 @@ async function fetchBacktestHistory(limit) {
   if (venue === 'binance') {
     return collect(async (end) => {
       const window = end ? `&endTime=${end}` : '';
-      const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${chartSymbol}&interval=${state.interval}&limit=1000${window}`);
+      const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${chartSymbol}&interval=${interval}&limit=1000${window}`);
       if (!response.ok) throw new Error(`Binance ${response.status}`);
       const rows = await response.json();
       return rows.map((row) => normalizeCandle({ time: Number(row[0]) / 1000, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] }));
     });
   }
-  const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
-  if (!map[state.interval]) throw new Error('Bu mum aralığında geri test için geçmiş yok.');
+  if (!bybitInterval[interval]) throw new Error('Bu mum aralığında geri test için geçmiş yok.');
   return collect(async (end) => {
     const window = end ? `&end=${end}` : '';
-    const response = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${chartSymbol}&interval=${map[state.interval]}&limit=1000${window}`);
+    const response = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${chartSymbol}&interval=${bybitInterval[interval]}&limit=1000${window}`);
     if (!response.ok) throw new Error(`Bybit ${response.status}`);
     const body = await response.json();
     const rows = body?.result?.list || [];
     return rows.map((row) => normalizeCandle({ time: Number(row[0]) / 1000, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] })).reverse();
   });
+}
+
+/* Every setup runs over the whole history and then over the two split halves:
+   the older part it learns from and the newer part it is judged on. */
+function backtestSystemsOn(bars) {
+  if (!bars || !bars.length) return null;
+  const context = backtestContext(bars);
+  return Object.fromEntries(backtestSystems.map((system) => [system.id, simulateTrades(context, system)]));
+}
+
+function buildResults(bars) {
+  const { train, test: holdout } = splitWalkForward(bars);
+  const all = backtestSystemsOn(bars);
+  const learn = backtestSystemsOn(train);
+  const judge = backtestSystemsOn(holdout);
+  return backtestSystems
+    .map((system) => {
+      const trades = all[system.id] || [];
+      const stats = summarizeTrades(trades);
+      const curve = equityCurve(trades);
+      const holdoutStats = judge ? summarizeTrades(judge[system.id] || []) : null;
+      const trainStats = learn ? summarizeTrades(learn[system.id] || []) : null;
+      return {
+        ...system,
+        stats,
+        curve,
+        trainStats,
+        holdoutStats,
+        score: stats.avgR * Math.min(1, stats.count / 30),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
 }
 
 async function runBacktest() {
@@ -1692,16 +1724,11 @@ async function runBacktest() {
   summary.textContent = 'Geçmiş mumlar isteniyor…';
   table.replaceChildren();
   document.querySelector('#backtest-best').textContent = '';
+  document.querySelector('#backtest-curve')?.replaceChildren();
   try {
     const bars = await fetchBacktestHistory(backtestSettings.limit);
     if (bars.length < backtestSettings.warmup + 30) throw new Error(`Geri test için yeterli mum yok (${bars.length} mum).`);
-    const context = backtestContext(bars);
-    const results = backtestSystems
-      .map((system) => {
-        const stats = summarizeTrades(simulateTrades(context, system));
-        return { ...system, stats, score: stats.avgR * Math.min(1, stats.count / 30) };
-      })
-      .sort((a, b) => b.score - a.score);
+    const results = buildResults(bars);
     renderBacktest(results, bars);
     rememberBacktest(results, bars);
   } catch (error) {
@@ -1710,6 +1737,65 @@ async function runBacktest() {
     state.backtestBusy = false;
     button.disabled = false;
     button.textContent = 'Geçmişi test et';
+  }
+}
+
+/* The whole watchlist at the chosen interval, one symbol after another. Each
+   run is remembered, so one scan feeds the learned weights for every setup. */
+async function scanWatchlist() {
+  if (state.backtestBusy) return;
+  const button = document.querySelector('#scan-watchlist');
+  const summary = document.querySelector('#backtest-summary');
+  const table = document.querySelector('#backtest-table');
+  const targets = markets.filter((market) => ['crypto', 'metals'].includes(market.group)).slice(0, 12);
+  if (!targets.length) {
+    summary.textContent = 'Taranacak sembol yok.';
+    return;
+  }
+  state.backtestBusy = true;
+  button.disabled = true;
+  button.textContent = 'Taranıyor…';
+  table.replaceChildren();
+  document.querySelector('#backtest-best').textContent = '';
+  document.querySelector('#backtest-curve')?.replaceChildren();
+  const totals = {};
+  let done = 0;
+  try {
+    for (const market of targets) {
+      summary.textContent = `${market.symbol} · ${done + 1}/${targets.length} · geçmiş isteniyor…`;
+      try {
+        const bars = await fetchHistoryFor(market, state.interval, 3000);
+        if (bars.length < backtestSettings.warmup + 30) continue;
+        const results = buildResults(bars);
+        rememberBacktest(results, bars, { symbol: market.symbol, interval: state.interval, silent: true });
+        for (const result of results) {
+          if (!result.stats.count) continue;
+          const bucket = totals[result.id] || (totals[result.id] = {
+            id: result.id, name: result.name, count: 0, winSum: 0, rSum: 0, symbols: 0,
+          });
+          bucket.count += result.stats.count;
+          bucket.winSum += (result.stats.winRate / 100) * result.stats.count;
+          bucket.rSum += result.stats.totalR;
+          bucket.symbols += 1;
+        }
+      } catch {
+        /* one unreachable symbol does not stop the scan */
+      }
+      done += 1;
+    }
+    const rows = rankScanRows(Object.values(totals).map((bucket) => ({
+      ...bucket,
+      avgR: bucket.count ? bucket.rSum / bucket.count : 0,
+      winRate: bucket.count ? (bucket.winSum / bucket.count) * 100 : 0,
+      totalR: bucket.rSum,
+    })));
+    renderScan(rows, done, targets.length);
+  } catch (error) {
+    summary.textContent = String(error?.message || error || 'Tarama çalışmadı.');
+  } finally {
+    state.backtestBusy = false;
+    button.disabled = false;
+    button.textContent = 'İzleme listesini tara';
   }
 }
 
@@ -1730,7 +1816,10 @@ function renderBacktest(results, bars) {
     const title = document.createElement('strong');
     title.textContent = result.name;
     const detail = document.createElement('small');
-    detail.textContent = result.detail;
+    const holdout = result.holdoutStats;
+    detail.textContent = holdout && holdout.count
+      ? `${result.detail} · yeni veride ${holdout.avgR >= 0 ? '+' : ''}${fmt(holdout.avgR, 2)}R (${holdout.count} işlem)`
+      : result.detail;
     name.append(title, detail);
 
     const trades = document.createElement('td');
@@ -1748,15 +1837,93 @@ function renderBacktest(results, bars) {
       ? Number.isFinite(result.stats.profitFactor) ? fmt(result.stats.profitFactor, 2) : '∞'
       : '—';
 
-    row.append(name, trades, win, average, factor);
+    const drawdown = document.createElement('td');
+    drawdown.className = 'down';
+    drawdown.textContent = result.stats.count ? `−${fmt(result.curve.maxDrawdown, 1)}R` : '—';
+
+    const note = sampleNote(result.stats.count);
+    if (note) {
+      const badge = document.createElement('em');
+      badge.className = 'backtest-note';
+      badge.textContent = note;
+      name.append(badge);
+    }
+
+    row.append(name, trades, win, average, factor, drawdown);
     table.append(row);
   }
+  const warnings = [];
+  if (best.stats.count && best.stats.count < 30) warnings.push('örneklem az');
+  if (best.holdoutStats?.count && best.holdoutStats.avgR <= 0) warnings.push('yeni veride tutmadı');
   document.querySelector('#backtest-best').textContent = best.stats.count
-    ? `En etkili: ${best.name} · ${best.stats.count} işlemde %${fmt(best.stats.winRate, 0)} isabet, işlem başına ${best.stats.avgR >= 0 ? '+' : ''}${fmt(best.stats.avgR, 2)}R, toplam ${best.stats.totalR >= 0 ? '+' : ''}${fmt(best.stats.totalR, 1)}R.`
+    ? `En etkili: ${best.name} · ${best.stats.count} işlemde %${fmt(best.stats.winRate, 0)} isabet, işlem başına ${best.stats.avgR >= 0 ? '+' : ''}${fmt(best.stats.avgR, 2)}R, toplam ${best.stats.totalR >= 0 ? '+' : ''}${fmt(best.stats.totalR, 1)}R, en derin düşüş −${fmt(best.curve.maxDrawdown, 1)}R${warnings.length ? ` · ${warnings.join(', ')}` : ''}.`
     : 'Bu aralıkta hiçbir sistem sinyal üretmedi.';
+  renderCurve(best.curve.points);
 }
 
-function rememberBacktest(results, bars) {
+/* A small running-R line, drawn from the trade list so a lucky start followed
+   by a long slide is visible at a glance. */
+function renderCurve(points) {
+  const host = document.querySelector('#backtest-curve');
+  if (!host) return;
+  host.replaceChildren();
+  if (!points || points.length < 2) return;
+  const width = 320;
+  const height = 46;
+  const min = Math.min(0, ...points);
+  const max = Math.max(0, ...points);
+  const span = max - min || 1;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('class', 'backtest-curve-svg');
+  svg.setAttribute('aria-label', 'Kümülatif R eğrisi');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  line.setAttribute('points', points.map((value, index) => {
+    const x = (index / (points.length - 1)) * width;
+    const y = height - ((value - min) / span) * height;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' '));
+  svg.append(line);
+  host.append(svg);
+}
+
+function renderScan(rows, scanned, total) {
+  const summary = document.querySelector('#backtest-summary');
+  const table = document.querySelector('#backtest-table');
+  table.replaceChildren();
+  summary.textContent = `${scanned}/${total} sembol · ${intervalLabels[state.interval]}`;
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    if (row.count < backtestSettings.minTrades) tr.classList.add('thin');
+    const name = document.createElement('td');
+    name.className = 'backtest-name';
+    const title = document.createElement('strong');
+    title.textContent = row.name;
+    const detail = document.createElement('small');
+    detail.textContent = `${row.symbols} sembolde toplam`;
+    name.append(title, detail);
+    const trades = document.createElement('td');
+    trades.textContent = String(row.count);
+    const win = document.createElement('td');
+    win.textContent = row.count ? `%${fmt(row.winRate, 0)}` : '—';
+    const average = document.createElement('td');
+    average.className = row.avgR > 0 ? 'up' : row.avgR < 0 ? 'down' : '';
+    average.textContent = row.count ? `${row.avgR >= 0 ? '+' : ''}${fmt(row.avgR, 2)}R` : '—';
+    const totalCell = document.createElement('td');
+    totalCell.textContent = row.count ? `${row.totalR >= 0 ? '+' : ''}${fmt(row.totalR, 1)}R` : '—';
+    const drawdown = document.createElement('td');
+    drawdown.textContent = '—';
+    tr.append(name, trades, win, average, totalCell, drawdown);
+    table.append(tr);
+  }
+  const best = rows[0];
+  document.querySelector('#backtest-best').textContent = best
+    ? `Listede en iyi: ${best.name} · ${best.count} işlemde %${fmt(best.winRate, 0)} isabet, işlem başına ${best.avgR >= 0 ? '+' : ''}${fmt(best.avgR, 2)}R.`
+    : 'Tarama sonuç vermedi.';
+  renderCurve([]);
+}
+
+function rememberBacktest(results, bars, options = {}) {
   try {
     const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0);
     const store = loadBacktestStore();
@@ -1769,18 +1936,25 @@ function rememberBacktest(results, bars) {
         count: item.stats.count,
         avgR: Number(item.stats.avgR.toFixed(3)),
         winRate: Number(item.stats.winRate.toFixed(1)),
+        // Out-of-sample result, when the run was long enough for a split.
+        ...(item.holdoutStats?.count ? {
+          testCount: item.holdoutStats.count,
+          testAvgR: Number(item.holdoutStats.avgR.toFixed(3)),
+        } : {}),
       }])),
       at: Date.now(),
     };
-    const record = { ...entry, symbol: state.symbol, interval: state.interval };
+    const symbol = options.symbol || state.symbol;
+    const interval = options.interval || state.interval;
+    const record = { ...entry, symbol, interval };
     if (!isValidBacktestRecord(record)) {
-      setSupabaseState('Bu sonuç kaydedilemedi.', 'error');
+      if (!options.silent) setSupabaseState('Bu sonuç kaydedilemedi.', 'error');
       return;
     }
-    store[`${state.symbol}|${state.interval}`] = entry;
+    store[`${symbol}|${interval}`] = entry;
     localStorage.setItem(backtestStoreKey, JSON.stringify(store));
     renderBacktestMemory();
-    void pushRemoteBacktest(record);
+    void pushRemoteBacktest(record, options.silent);
   } catch {
     /* the stored profile is a convenience, not a requirement */
   }
@@ -1818,7 +1992,7 @@ function supabaseDeviceId() {
   return device;
 }
 
-const supabaseAppLink = 'piyasapusula://auth/callback';
+const supabaseAppLink = `${appLinkScheme}auth/callback`;
 const supabaseSessionKey = 'piyasa:supabase-session';
 
 function readSupabaseSession() {
@@ -1872,20 +2046,6 @@ async function sendEmailOtp(email) {
   await authRequest(`otp?redirect_to=${redirect}`, { email, create_user: true, gotrue_meta_security: {} });
 }
 
-/* A clicked link lands on …/#access_token=…&refresh_token=… in whichever
-   browser opened it, so that address is accepted as well: the session can then
-   be handed to the app without asking for a new code. */
-function sessionFromLink(input) {
-  const access = /[#?&]access_token=([^&\s#]+)/.exec(input);
-  const refresh = /[#?&]refresh_token=([^&\s#]+)/.exec(input);
-  if (!access || !refresh) return null;
-  return {
-    access_token: decodeURIComponent(access[1]),
-    refresh_token: decodeURIComponent(refresh[1]),
-    expires_in: Number(/[#?&]expires_in=(\d+)/.exec(input)?.[1]) || 3600,
-  };
-}
-
 async function authProfile(accessToken) {
   const config = supabaseConfig();
   const response = await fetch(`${config.url}/auth/v1/user`, {
@@ -1902,8 +2062,14 @@ async function adoptTokenSession(tokens) {
 }
 
 async function adoptLinkUrl(url) {
-  const tokens = sessionFromLink(String(url || ''));
-  if (!tokens) return false;
+  const kind = trustedLinkKind(url);
+  const tokens = kind ? sessionFromLink(String(url || '')) : null;
+  if (!tokens) {
+    // A link in another shape is not adopted silently: another program could
+    // hand the app a session, so it is only logged and ignored.
+    if (url) recordDiagnostic('uyarı', 'Tanınmayan giriş bağlantısı yoksayıldı.');
+    return false;
+  }
   try {
     await adoptTokenSession(tokens);
     return true;
@@ -1924,7 +2090,7 @@ function watchAuthLink() {
 }
 
 async function adoptAddressSession() {
-  const tokens = sessionFromLink(window.location.href);
+  const tokens = trustedLinkKind(window.location.href) ? sessionFromLink(window.location.href) : null;
   if (!tokens) return false;
   try {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -2087,6 +2253,99 @@ function setSupabaseState(text, tone = '') {
   if (label) label.textContent = text;
 }
 
+/* ── Tanılama ────────────────────────────────────────────
+   The window keeps the last failures and warnings, shows them in Settings and
+   appends them to a log file next to the app, so a problem can be read without
+   opening developer tools. */
+const diagnosticsKey = 'piyasa:diagnostics';
+const diagnosticsLimit = 200;
+
+function readDiagnostics() {
+  try {
+    const list = JSON.parse(localStorage.getItem(diagnosticsKey) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function describeReason(reason) {
+  if (!reason) return 'Bilinmeyen hata';
+  if (typeof reason === 'string') return reason;
+  return reason.message || reason.name || String(reason);
+}
+
+function recordDiagnostic(kind, text) {
+  const line = String(text || '').slice(0, 400);
+  if (!line) return;
+  try {
+    const list = readDiagnostics().slice(-(diagnosticsLimit - 1));
+    list.push({ at: Date.now(), kind, text: line });
+    localStorage.setItem(diagnosticsKey, JSON.stringify(list));
+  } catch {
+    /* logging never breaks the app */
+  }
+  renderDiagnostics();
+  if (invoke) {
+    void invoke('write_diagnostic', {
+      line: `${new Date().toISOString()} [${kind}] ${line}`,
+    }).catch(() => {});
+  }
+}
+
+function renderDiagnostics() {
+  const list = document.querySelector('#diagnostic-list');
+  if (!list) return;
+  const entries = readDiagnostics().slice(-10).reverse();
+  list.replaceChildren();
+  if (!entries.length) {
+    const empty = document.createElement('li');
+    empty.className = 'settings-hint';
+    empty.textContent = 'Henüz kayıt yok.';
+    list.append(empty);
+    return;
+  }
+  for (const entry of entries) {
+    const item = document.createElement('li');
+    const time = new Date(entry.at).toLocaleTimeString('tr-TR', {
+      timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    item.textContent = `${time} · ${entry.text}`;
+    list.append(item);
+  }
+}
+
+function copyDiagnostics() {
+  const text = readDiagnostics()
+    .map((entry) => `${new Date(entry.at).toISOString()} [${entry.kind}] ${entry.text}`)
+    .join('\n');
+  if (!text) return;
+  void navigator.clipboard?.writeText(text).catch(() => {});
+  setDiagnosticNote('Kopyalandı.');
+}
+
+function clearDiagnostics() {
+  localStorage.removeItem(diagnosticsKey);
+  renderDiagnostics();
+  setDiagnosticNote('Temizlendi.');
+}
+
+function setDiagnosticNote(text) {
+  const note = document.querySelector('#diagnostic-note');
+  if (note) note.textContent = text;
+}
+
+function installDiagnostics() {
+  window.addEventListener('error', (event) => recordDiagnostic('hata', describeReason(event.error) || event.message));
+  window.addEventListener('unhandledrejection', (event) => recordDiagnostic('hata', describeReason(event.reason)));
+  const originalWarn = console.warn.bind(console);
+  console.warn = (...args) => {
+    recordDiagnostic('uyarı', args.map((item) => (typeof item === 'string' ? item : describeReason(item))).join(' '));
+    originalWarn(...args);
+  };
+  renderDiagnostics();
+}
+
 async function pullRemoteBacktest() {
   setSupabaseState('Sonuçlar güncelleniyor…');
   try {
@@ -2149,12 +2408,12 @@ function watchRemoteRefresh() {
   }, remotePullIntervalMs);
 }
 
-async function pushRemoteBacktest(entry) {
+async function pushRemoteBacktest(entry, silent = false) {
   if (!isValidBacktestRecord(entry)) {
-    setSupabaseState('Bu sonuç kaydedilmedi.', 'error');
+    if (!silent) setSupabaseState('Bu sonuç kaydedilmedi.', 'error');
     return;
   }
-  setSupabaseState('Kaydediliyor…');
+  if (!silent) setSupabaseState('Kaydediliyor…');
   try {
     await supabaseRequest(`${supabaseTable}?on_conflict=user_id,symbol,interval`, {
       method: 'POST',
@@ -2172,12 +2431,219 @@ async function pushRemoteBacktest(entry) {
       }]),
     });
     lastRemotePullAt = Date.now();
-    setSupabaseState(`Kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
+    if (!silent) setSupabaseState(`Kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
+  } catch (error) {
+    if (!silent) setSupabaseState(supabaseMessage(error), 'error');
+  }
+}
+
+
+/* ── Sinyal günlüğü ──────────────────────────────────────
+   The score is an opinion until it is measured. Every new AL/SAT is written to
+   the shared log, then judged after a fixed number of candles, so the panel can
+   show how often the signal was right instead of only how strong it looked. */
+const signalTable = 'signal_log';
+const signalJournalKey = 'piyasa:signals-open';
+const signalHorizonBars = 12;
+const signalRepeatMs = 30 * 60_000;
+const lastSignalAt = {};
+// The journal needs its table; until the SQL is run the app stays quiet about it
+// instead of writing one failure per candle.
+let signalJournalMissing = false;
+
+function readOpenSignals() {
+  try {
+    const list = JSON.parse(localStorage.getItem(signalJournalKey) || '[]');
+    return Array.isArray(list) ? list.filter((item) => item && item.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeOpenSignals(list) {
+  try {
+    localStorage.setItem(signalJournalKey, JSON.stringify((list || []).slice(-50)));
+  } catch {
+    /* the journal is a convenience */
+  }
+}
+
+function maybeLogSignal(action, analysis, confidence) {
+  const bar = state.currentBar;
+  if (!state.live || !bar || !analysis) return;
+  const key = `${state.symbol}|${state.interval}`;
+  const previous = lastSignalAt[key];
+  if (previous && previous.direction === action && Date.now() - previous.at < signalRepeatMs) return;
+  lastSignalAt[key] = { direction: action, at: Date.now() };
+  void sendSignal(bar, action, analysis, confidence);
+}
+
+async function sendSignal(bar, action, analysis, confidence) {
+  if (signalJournalMissing) return;
+  const atr = atrSeries(state.candles, backtestSettings.atrPeriod).at(-1);
+  const risk = Number.isFinite(atr) && atr > 0 ? atr : bar.close * 0.005;
+  const setups = Object.fromEntries(
+    (analysis.factors || [])
+      .filter((factor) => factor.direction !== 'neutral')
+      .slice(0, 20)
+      .map((factor, index) => [`${index}`, {
+        text: String(factor.text || '').slice(0, 80),
+        direction: factor.direction,
+        weight: Number(factor.weight) || 1,
+      }]),
+  );
+  try {
+    const response = await supabaseRequest(`${signalTable}?select=id`, {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify([{
+        device: supabaseDeviceId(),
+        symbol: state.symbol,
+        interval: state.interval,
+        direction: action,
+        score: Math.max(0, Math.min(100, Math.round(Number(confidence) || 0))),
+        price: bar.close,
+        risk,
+        setups,
+      }]),
+    });
+    const rows = await response.json().catch(() => []);
+    const id = Array.isArray(rows) ? rows[0]?.id : null;
+    if (id) {
+      const open = readOpenSignals();
+      open.push({
+        id,
+        symbol: state.symbol,
+        interval: state.interval,
+        direction: action,
+        price: bar.close,
+        risk,
+        bars: 0,
+        at: bar.time,
+      });
+      writeOpenSignals(open);
+    }
+    void notifySignal(action, analysis, confidence);
+  } catch (error) {
+    const text = describeReason(error);
+    if (/PGRST205|Could not find the table|does not exist/i.test(text)) {
+      signalJournalMissing = true;
+      recordDiagnostic('uyarı', 'Sinyal günlüğü tablosu yok; supabase/signal-log.sql çalıştırılmalı.');
+      return;
+    }
+    recordDiagnostic('hata', `Sinyal kaydedilemedi: ${text}`);
+  }
+}
+
+/* The judgement uses the candles the app itself watched, so a signal is scored
+   only while its symbol stays on screen. */
+function evaluateOpenSignals(bar) {
+  const open = readOpenSignals();
+  if (!open.length) return;
+  const remaining = [];
+  let touched = false;
+  for (const item of open) {
+    if (item.symbol !== state.symbol || item.interval !== state.interval || bar.time <= item.at) {
+      remaining.push(item);
+      continue;
+    }
+    touched = true;
+    const bars = (item.bars || 0) + 1;
+    if (bars < signalHorizonBars) {
+      remaining.push({ ...item, bars });
+      continue;
+    }
+    const move = item.direction === 'BUY' ? bar.close - item.price : item.price - bar.close;
+    const r = item.risk > 0 ? move / item.risk : 0;
+    void finishSignal(item.id, bars, r);
+  }
+  if (touched) writeOpenSignals(remaining);
+}
+
+async function finishSignal(id, bars, r) {
+  try {
+    await supabaseRequest(`${signalTable}?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        bars_seen: Math.max(0, Math.min(1000, bars)),
+        outcome: r > 0.05 ? 'win' : r < -0.05 ? 'loss' : 'flat',
+        outcome_r: Math.round(Math.max(-100, Math.min(100, r)) * 100) / 100,
+      }),
+    });
+    void renderSignalAccuracy();
+  } catch (error) {
+    recordDiagnostic('hata', `Sinyal sonucu yazılamadı: ${describeReason(error)}`);
+  }
+}
+
+async function renderSignalAccuracy() {
+  const element = document.querySelector('#signal-accuracy');
+  if (!element) return;
+  try {
+    const response = await supabaseRequest(`${signalTable}?select=direction,outcome,outcome_r&outcome=not.is.null&order=opened_at.desc&limit=500`);
+    const rows = await response.json().catch(() => []);
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) {
+      element.textContent = 'Sinyal isabeti: ölçülmüş sinyal yok.';
+      return;
+    }
+    const wins = list.filter((row) => row.outcome === 'win').length;
+    const averageR = list.reduce((sum, row) => sum + (Number(row.outcome_r) || 0), 0) / list.length;
+    element.textContent = `Sinyal isabeti: ${wins}/${list.length} (%${Math.round((wins / list.length) * 100)}) · sinyal başına ${averageR >= 0 ? '+' : ''}${fmt(averageR, 2)}R.`;
+  } catch {
+    element.textContent = 'Sinyal isabeti şu an okunamıyor.';
+  }
+}
+
+/* A new signal is only useful if it reaches the user while they are elsewhere. */
+const signalNoticeGapMs = 10 * 60_000;
+const lastNoticeAt = {};
+
+async function notifySignal(action, analysis, confidence) {
+  if (!invoke) return;
+  const key = `${state.symbol}|${state.interval}|${action}`;
+  if (Date.now() - (lastNoticeAt[key] || 0) < signalNoticeGapMs) return;
+  lastNoticeAt[key] = Date.now();
+  try {
+    const { isPermissionGranted, requestPermission, sendNotification } = await import('@tauri-apps/plugin-notification');
+    let granted = await isPermissionGranted();
+    if (!granted) granted = (await requestPermission()) === 'granted';
+    if (!granted) return;
+    sendNotification({
+      title: `${state.symbol} · ${action === 'BUY' ? 'AL' : 'SAT'} sinyali`,
+      body: `${intervalLabels[state.interval]} · puan ${Math.round(Number(confidence) || 0)} · ${analysis.label || 'kurulumlar uyumlu'}`,
+    });
+  } catch (error) {
+    recordDiagnostic('uyarı', `Bildirim gönderilemedi: ${describeReason(error)}`);
+  }
+}
+
+/* A learned record can be wrong for good (a symbol changed character, a run
+   used bad data), so it can be thrown away on every device at once. */
+async function deleteRemoteBacktest(symbol, interval) {
+  await supabaseRequest(
+    `${supabaseTable}?symbol=eq.${encodeURIComponent(symbol)}&interval=eq.${encodeURIComponent(interval)}`,
+    { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+  );
+}
+
+async function resetBacktestRecord() {
+  if (!state.symbol || !state.interval) return;
+  const label = `${state.symbol} ${intervalLabels[state.interval] || state.interval}`;
+  if (!window.confirm(`${label} için kayıtlı test sonucu silinsin mi?`)) return;
+  const store = loadBacktestStore();
+  delete store[`${state.symbol}|${state.interval}`];
+  localStorage.setItem(backtestStoreKey, JSON.stringify(store));
+  renderBacktestMemory();
+  setSupabaseState('Kayıt siliniyor…');
+  try {
+    await deleteRemoteBacktest(state.symbol, state.interval);
+    setSupabaseState('Kayıt silindi.', 'ready');
   } catch (error) {
     setSupabaseState(supabaseMessage(error), 'error');
   }
 }
-
 
 function renderBacktestMemory() {
   const element = document.querySelector('#backtest-memory');
@@ -2416,6 +2882,7 @@ function openSettings() {
   ui.settings.showModal();
   ui.apiKey.value = '';
   void refreshRemoteBacktest();
+  void renderSignalAccuracy();
   void refreshAiStatus();
   populateSettingsModels(state.aiModels.length ? state.aiModels : FALLBACK_AI_MODELS);
   document.querySelector('#default-method').value = state.method;
@@ -2561,6 +3028,13 @@ function registerEvents() {
     if (dialog && !dialog.open) dialog.showModal();
   });
   document.querySelector('#run-backtest')?.addEventListener('click', () => void runBacktest());
+  document.querySelector('#scan-watchlist')?.addEventListener('click', () => void scanWatchlist());
+  document.querySelector('#reset-backtest')?.addEventListener('click', () => void resetBacktestRecord());
+  document.querySelector('#copy-diagnostics')?.addEventListener('click', copyDiagnostics);
+  document.querySelector('#clear-diagnostics')?.addEventListener('click', clearDiagnostics);
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'F12' && invoke) void invoke('open_devtools').catch(() => {});
+  });
   document.addEventListener('keydown', (event) => {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target?.tagName);
     const commandKey = (event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'k';
@@ -2823,6 +3297,7 @@ function populateModels(models = FALLBACK_AI_MODELS, defaultModel) {
 }
 
 async function init() {
+  installDiagnostics();
   applyTheme(state.theme);
   applyCandleColors('default');
   populateModels(FALLBACK_AI_MODELS);

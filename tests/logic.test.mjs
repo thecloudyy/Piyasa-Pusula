@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  bistHalfDays,
+  bistHolidays,
+  bybitInterval,
+  equityCurve,
+  isValidBacktestRecord,
+  rankScanRows,
+  sampleNote,
+  scoreWaitingNotes,
+  sessionFromLink,
+  splitWalkForward,
+  trustedLinkKind,
+  weightFromStats,
+} from '../src/shared.js';
+
+const record = (patch = {}) => ({
+  symbol: 'BTCUSDT',
+  interval: '1h',
+  best: 'FVG',
+  avgR: 0.42,
+  trades: 61,
+  candles: 5000,
+  systems: { fvg: { count: 61, avgR: 0.42, winRate: 55.7 } },
+  ...patch,
+});
+
+test('valid records pass and malformed ones are refused', () => {
+  assert.equal(isValidBacktestRecord(record()), true);
+  assert.equal(isValidBacktestRecord(record({ symbol: 'btc/usdt' })), false);
+  assert.equal(isValidBacktestRecord(record({ interval: '2h' })), false);
+  assert.equal(isValidBacktestRecord(record({ avgR: 11 })), false);
+  assert.equal(isValidBacktestRecord(record({ candles: 0 })), false);
+  assert.equal(isValidBacktestRecord(record({ systems: [] })), false);
+  assert.equal(isValidBacktestRecord(record({ systems: { fvg: { count: 1, avgR: 0, winRate: 101 } } })), false);
+  assert.equal(isValidBacktestRecord(null), false);
+});
+
+test('a redirect address yields its tokens, other text does not', () => {
+  const link = 'http://127.0.0.1:1420/#access_token=abc&expires_in=3600&refresh_token=def&token_type=bearer&type=magiclink';
+  assert.deepEqual(sessionFromLink(link), { access_token: 'abc', refresh_token: 'def', expires_in: 3600 });
+  assert.equal(sessionFromLink('https://example.com/'), null);
+  assert.equal(sessionFromLink('piyasapusula://auth/callback#access_token=abc'), null);
+});
+
+test('only links in the shape the app hands out are adopted', () => {
+  const app = 'piyasapusula://auth/callback#access_token=abc&refresh_token=def&type=magiclink';
+  assert.equal(trustedLinkKind(app), 'app');
+  const address = 'http://127.0.0.1:1420/#access_token=abc&refresh_token=def&type=magiclink';
+  assert.equal(trustedLinkKind(address), 'address');
+  assert.equal(trustedLinkKind('http://127.0.0.1:1420/#access_token=abc&refresh_token=def'), null);
+  assert.equal(trustedLinkKind('https://evil.example/#access_token=abc&refresh_token=def&type=magiclink'), null);
+  assert.equal(trustedLinkKind('piyasapusula://auth/callback#access_token=abc&refresh_token=def&type=recovery'), null);
+  assert.equal(trustedLinkKind('piyasapusula://auth/callback#access_token=abc&refresh_token=def&type=magiclink&token_type=mac'), null);
+});
+
+test('bybit speaks D for a daily candle', () => {
+  assert.equal(bybitInterval['1d'], 'D');
+  assert.equal(bybitInterval['4h'], '240');
+  assert.equal(bybitInterval['1m'], '1');
+});
+
+test('walk forward splits the bars and refuses tiny samples', () => {
+  const bars = Array.from({ length: 1000 }, (_, index) => index);
+  const { train, test: holdout } = splitWalkForward(bars);
+  assert.equal(train.length, 700);
+  assert.equal(holdout.length, 300);
+  assert.deepEqual(splitWalkForward(bars.slice(0, 99)), { train: [], test: [] });
+});
+
+test('an out-of-sample failure deflates a strong in-sample weight', () => {
+  assert.equal(weightFromStats({ avgR: 0.2 }), 1.3);
+  assert.equal(weightFromStats({ avgR: 0.2, testAvgR: 0.1, testCount: 20 }), 1.15);
+  assert.equal(weightFromStats({ avgR: 0.5, testAvgR: -0.1, testCount: 20 }), 0.85);
+  assert.equal(weightFromStats({ avgR: 0 }), 1);
+  assert.equal(weightFromStats({ avgR: 5 }), 1.4);
+  assert.equal(weightFromStats({ avgR: -5 }), 0.6);
+  assert.equal(weightFromStats({}), null);
+});
+
+test('the equity curve reports the worst fall from a peak', () => {
+  const { points, maxDrawdown } = equityCurve([{ result: 2 }, { result: -1 }, { result: -1 }, { result: 3 }]);
+  assert.deepEqual(points, [2, 1, 0, 3]);
+  assert.equal(maxDrawdown, 2);
+  assert.deepEqual(equityCurve([]), { points: [], maxDrawdown: 0 });
+});
+
+test('small samples are marked and scans are ranked by risk', () => {
+  assert.equal(sampleNote(0), 'Sinyal yok');
+  assert.equal(sampleNote(12), 'Örneklem az');
+  assert.equal(sampleNote(120), '');
+  const ranked = rankScanRows([
+    { id: 'a', count: 10, avgR: 1 },
+    { id: 'b', count: 200, avgR: 0.4 },
+  ]);
+  assert.deepEqual(ranked.map((row) => row.id), ['b', 'a']);
+});
+
+test('every paused state has its own sentence', () => {
+  for (const message of ['Akış bekleniyor', 'Canlı akış kesildi', 'Akış durakladı', 'Gösterge hazırlanıyor']) {
+    assert.equal(typeof scoreWaitingNotes[message], 'string');
+  }
+});
+
+test('the trading calendar names real days', () => {
+  assert.equal(bistHolidays['2026-10-29'], 'Cumhuriyet Bayramı');
+  assert.equal(bistHolidays['2026-03-19'], undefined);
+  assert.equal(bistHalfDays['2026-03-19'], 'Ramazan Bayramı arifesi');
+});

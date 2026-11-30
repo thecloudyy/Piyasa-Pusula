@@ -36,3 +36,12 @@ create policy "owners update their runs"
   to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- A learned record can be thrown away from the app, so the owner may delete it.
+create policy "owners delete their runs"
+  on public.backtest_runs for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Sinyal günlüğü ayrı dosyada tanımlıdır: supabase/signal-log.sql
+-- Ölçülen sinyal isabeti, eğitilen ağırlıkların gerçek sonuçla kıyaslanmasını sağlar.

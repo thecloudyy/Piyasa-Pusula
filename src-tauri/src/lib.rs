@@ -1163,6 +1163,33 @@ fn score_signal(latest: &Candle, volume_ratio: Option<f64>) -> Signal {
     }
 }
 
+/// The window keeps a small log of failures next to the app data, so a problem
+/// reported from a normal run can be read without developer tools.
+#[tauri::command]
+fn write_diagnostic(app: tauri::AppHandle, line: String) -> Result<(), String> {
+    use std::io::Write;
+    let directory = app
+        .path()
+        .app_log_dir()
+        .map_err(|_| "günlük dizini bulunamadı".to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|_| "günlük dizini açılamadı".to_string())?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("tanilama.log"))
+        .map_err(|_| "günlük dosyası açılamadı".to_string())?;
+    writeln!(file, "{}", line.chars().take(600).collect::<String>())
+        .map_err(|_| "günlük dosyasına yazılamadı".to_string())
+}
+
+/// Developer tools stay available while the app is built from source, which is
+/// what F12 opens; a release build does nothing.
+#[tauri::command]
+fn open_devtools(window: tauri::WebviewWindow) {
+    #[cfg(debug_assertions)]
+    window.open_devtools();
+}
+
 /// A signed-in mail link opens the app through the registered `piyasapusula`
 /// scheme, so the browser step disappears: the tokens arrive as the launch
 /// argument and are handed to the frontend.
@@ -1208,6 +1235,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(AuthLink(std::sync::Mutex::new(auth_link_in(
             &std::env::args().collect::<Vec<_>>(),
         ))))
@@ -1225,6 +1253,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             take_auth_link,
+            write_diagnostic,
+            open_devtools,
             fetch_market_data,
             fetch_intraday_candles,
             fetch_history,

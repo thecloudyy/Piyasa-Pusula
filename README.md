@@ -40,7 +40,7 @@ Kurulum:
 
 1. **Authentication → Providers → Anonymous sign-ins** anahtarını açın.
 2. **SQL Editor**'de [supabase/schema.sql](supabase/schema.sql) dosyasını çalıştırın. Tabloyu daha önce oluşturduysanız [supabase/migrate-auth.sql](supabase/migrate-auth.sql) dosyasını çalıştırın; sahipsiz eski satırlar RLS yüzünden görünmez olur.
-Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum aralığı listesi, işlem/mum sayısı aralıkları, ortalama R sınırı ve `systems` alanının nesne olması. Uygulama aynı kuralları göndermeden önce ve çekerken de uygular; geçersiz eski satırlar için [supabase/migrate-validation.sql](supabase/migrate-validation.sql) dosyasını çalıştırın.
+Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum aralığı listesi, işlem/mum sayısı aralıkları, ortalama R sınırı ve `systems` alanının nesne olması. Uygulama aynı kuralları göndermeden önce ve çekerken de uygular; geçersiz eski satırlar için [supabase/migrate-validation.sql](supabase/migrate-validation.sql) dosyasını çalıştırın. Kayıt silme düğmesi için [supabase/migrate-delete-policy.sql](supabase/migrate-delete-policy.sql), sinyal günlüğü için [supabase/signal-log.sql](supabase/signal-log.sql) dosyasını çalıştırın.
 
 3. Proje URL'si ve **publishable** anahtar (`sb_publishable_…`) uygulamada gömülüdür; ayardan girilmez ve değiştirilemez. Başka bir projeye taşımak için `src/app.js` içindeki `supabaseProject` sabitini güncelleyin. Secret/service_role anahtarı hiçbir yerde kullanılmaz.
 
@@ -53,6 +53,16 @@ Bağlantının uygulamayı açması için uygulama `piyasapusula://auth/callback
 **Oturumu kapat** cihazı yeniden anonim oturuma döndürür. Hesaba geçerken cihazın anonim havuzu hesaba taşınmaz, yerel önbellek yeni sahibinin kayıtlarıyla yeniden kurulur.
 
 Kayıtlar uygulama açılışında, Ayarlar veya geri test paneli açıldığında, pencereye geri dönüldüğünde ve 5 dakikada bir çekilir; istekler aynı anda tek çekme ve en fazla 2 dakikada bir olacak şekilde sınırlanır, böylece pencere değiştirmek projeye istek yağdırmaz.
+
+**Öğrenme ve ölçüm.** Test, geçmişin son %30'unu öğrenmeden ayırır: kurulum ağırlığı eski %70'te öğrenilir, yeni %30'da tutmadıysa ağırlık 1'e çekilir. Panel her kurulum için ortalama R, isabet, kâr faktörü, en derin düşüş ve kümülatif R eğrisini gösterir; 30 işlemin altındaki satırlar "örneklem az" etiketiyle soluk çizilir. **İzleme listesini tara** aynı testi listedeki 12 kripto/emtia sembolü için sırayla çalıştırır ve kurulumları toplam işlem üzerinden sıralar.
+
+**Sinyal günlüğü.** Her yeni AL/SAT sinyali `public.signal_log` tablosuna yazılır (sembol, aralık, puan, fiyat, ATR riski, uyumlu kurulumlar). Sinyal 12 mum sonra o sembolde ölçülür: lehte `win`, aleyhte `loss`, nötr `flat` ve R cinsinden sonucu yazılır. Ayarlar → Test sonuçları bölümünde toplam isabet ve sinyal başına ortalama R görünür; ağırlıkların gerçek sonuçla karşılaştırılması buradan yapılır.
+
+**Bildirim.** Yeni bir sinyal geldiğinde Windows bildirimi çıkar (aynı sembol/aralık/yön için en fazla 10 dakikada bir). Bildirim izni ilk sinyalde istenir.
+
+**Tanılama.** Son 200 hata/uyarı pencerede tutulur, Ayarlar → Tanılama bölümünde listelenir ve `tanilama.log` dosyasına eklenir (Windows'ta `%LOCALAPPDATA%\com.piyasapusula.desktop\logs`). Geliştirme derlemesinde F12 geliştirici araçlarını açar.
+
+**BIST takvimi.** Borsa İstanbul resmî tatilleri ve 13:00'te kapanan yarım günler [src/shared.js](src/shared.js) içindeki listede tutulur; liste her yıl güncellenmelidir. Canlı Yahoo verisi geldiğinde seans bilgisi sağlayıcının kendi bayrağına bırakılır.
 
 Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açılışta Supabase'teki daha yeni kayıtlar yerel kayıtların üzerine yazılır. Mum geçmişi saklanmaz, her test çalışmasında sağlayıcıdan yeniden çekilir. Masaüstü uygulamasının CSP'si yalnızca `https://*.supabase.co` adreslerine izin verir.
 
@@ -69,7 +79,10 @@ Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açıl
 ```powershell
 npm install
 npm run dev
+npm test
 ```
+
+`npm test`, `src/shared.js` içindeki saf mantığı (kayıt doğrulama, giriş bağlantısı biçimi, aralık eşlemesi, walk-forward bölmesi, ağırlık hesabı, sermaye eğrisi, tarama sıralaması) Node'un test çalıştırıcısıyla doğrular.
 
 Windows masaüstü kurulum dosyalarını üretmek için:
 
@@ -78,6 +91,17 @@ npm run build
 ```
 
 Tauri yapılandırması çıktı olarak MSI ve NSIS paketleri üretir. Paket dosyaları `src-tauri/target/release/bundle/` altında bulunur.
+
+## Yayın öncesi kontrol listesi
+
+Kurulum paketi hiç denenmeden sürüm yayınlanmamalı. Temiz bir makinede şunlar kontrol edilmelidir:
+
+1. Paket kurulumu `piyasapusula` şemasını kayıt defterine yazıyor mu, e-posta bağlantısı uygulamayı açıyor mu?
+2. Uygulama açıkken bağlantıya tıklanınca ikinci pencere açılmıyor, mevcut pencere oturumu alıyor mu?
+3. `latest.json` adresi ve imza doğrulaması güncelleyiciyi çalıştırıyor mu?
+4. Bildirim izni ilk sinyalde isteniyor mu, reddedilince sessiz kalıyor mu?
+5. Tanılama günlüğü `%LOCALAPPDATA%\com.piyasapusula.desktop\logs\tanilama.log` altında oluşuyor mu?
+6. Supabase tabloları (`backtest_runs`, `signal_log`) ve silme politikası yeni projede kuruldu mu?
 
 ## Kullanılan sağlayıcılar
 

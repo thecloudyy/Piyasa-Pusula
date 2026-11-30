@@ -135,14 +135,17 @@
         <p>Seçili sembolün son 5.000 mumunu sırayla oynatır. Her kurulum aynı ATR stopu ve 2R hedefiyle ölçülür; aynı mumda iki seviye de görülürse zarar sayılır ve pozisyonlar üst üste binmez.</p>
         <div class="backtest-controls">
           <button class="primary-button" id="run-backtest" type="button">Geçmişi test et</button>
+          <button class="secondary-button" id="scan-watchlist" type="button">İzleme listesini tara</button>
           <span class="backtest-summary" id="backtest-summary">Henüz çalıştırılmadı.</span>
         </div>
         <table class="backtest-table">
-          <thead><tr><th>Kurulum</th><th>İşlem</th><th>İsabet</th><th>Ort. R</th><th>Kâr faktörü</th></tr></thead>
+          <thead><tr><th>Kurulum</th><th>İşlem</th><th>İsabet</th><th>Ort. R</th><th>Kâr faktörü</th><th>Maks. düşüş</th></tr></thead>
           <tbody id="backtest-table"></tbody>
         </table>
         <p class="backtest-best" id="backtest-best"></p>
+        <div class="backtest-curve" id="backtest-curve"></div>
         <p class="backtest-memory" id="backtest-memory"></p>
+        <div class="dialog-actions"><button class="secondary-button" id="reset-backtest" type="button">Bu sembolün kaydını sil</button></div>
         <p class="settings-hint">Geçmiş performans gelecek getiriyi garanti etmez; sinyal emir göndermez. Ölçülen ortalama R, işlem puanında kurulum ağırlığına dönüşür. 10 işlemin altındaki kurulumlar soluk gösterilir.</p>
       </div>
     </dialog>
@@ -231,6 +234,8 @@
             <p class="settings-desc">Yaptığın geri testlerin özeti burada saklanır. Giriş yaparsan diğer bilgisayarlarda da aynı sonuçları görürsün.</p>
             <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Güncelleniyor…</span></div>
             <div class="dialog-actions"><button class="secondary-button" id="sync-supabase" type="button">Şimdi eşitle</button></div>
+            <p class="settings-hint">Aynı sembol iki cihazda test edilirse en son yazılan sonuç geçerli olur.</p>
+            <p class="settings-hint" id="signal-accuracy">Sinyal isabeti: ölçülmüş sinyal yok.</p>
           </div>
           <div class="settings-section">
             <h3>Hesap</h3>
@@ -246,6 +251,13 @@
           <div class="settings-section">
             <h3>Bölge</h3>
             <p class="settings-desc">Saatler Türkiye saatiyle (UTC+3) gösterilir.</p>
+          </div>
+          <div class="settings-section">
+            <h3>Tanılama</h3>
+            <p class="settings-desc">Son hatalar burada tutulur ve bilgisayarda bir günlük dosyasına yazılır. Bir sorun olursa kopyalayıp paylaşabilirsin.</p>
+            <ul class="diagnostic-list" id="diagnostic-list"></ul>
+            <p class="settings-hint" id="diagnostic-note"></p>
+            <div class="dialog-actions"><button class="secondary-button" id="copy-diagnostics" type="button">Kopyala</button><button class="secondary-button" id="clear-diagnostics" type="button">Temizle</button></div>
           </div>
           <div class="settings-section">
             <h3>Piyasa Pusula</h3>
