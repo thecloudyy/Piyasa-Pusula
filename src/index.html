@@ -228,17 +228,9 @@
           </div>
           <div class="settings-section">
             <h3>Geri test deposu (Supabase)</h3>
-            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur. Tabloyu supabase/schema.sql ile bir kez oluştur, Supabase’te anonim girişi aç. Her cihaz kendi anonim oturumunu açar ve yalnız kendi satırlarını görebilir; buraya proje URL’si ve publishable (anon) anahtarı girilir. Secret anahtarı girme.</p>
-            <div class="form-row">
-              <label class="key-label" for="supabase-url">Proje URL</label>
-              <input id="supabase-url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off"/>
-            </div>
-            <div class="form-row">
-              <label class="key-label" for="supabase-key">Publishable (anon) anahtarı</label>
-              <input id="supabase-key" type="password" placeholder="sb_publishable_…" autocomplete="off"/>
-            </div>
-            <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Bağlı değil; kayıtlar yalnız bu bilgisayarda.</span></div>
-            <div class="dialog-actions"><button class="primary-button" id="save-supabase" type="button">Kaydet ve eşitle</button></div>
+            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur. Uygulama kendi projesine (kcpbggexmswqnvpvnvxy.supabase.co) otomatik bağlanır; adres ve publishable anahtar uygulamada gömülüdür, değiştirilemez. Satırlar anonim oturumla auth.uid() üzerinden korunur.</p>
+            <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Eşitleniyor…</span></div>
+            <div class="dialog-actions"><button class="secondary-button" id="sync-supabase" type="button">Şimdi eşitle</button></div>
           </div>
           <div class="settings-section">
             <h3>Ortak hesap (e-posta kodu)</h3>

@@ -1779,18 +1779,18 @@ function rememberBacktest(results, bars) {
    signs in anonymously, and Row Level Security ties every row to auth.uid(),
    so the publishable key alone reaches nothing and each device only sees and
    changes its own runs. */
-const supabaseConfigKey = 'piyasa:supabase';
+/* One project serves every install, so its address and publishable key live in
+   the app instead of a settings field. The key is public by design: rows are
+   protected by auth.uid() and Row Level Security, not by hiding it. */
+const supabaseProject = {
+  url: 'https://kcpbggexmswqnvpvnvxy.supabase.co',
+  key: 'sb_publishable_tsK8jhgcQsFcOviv7kgmmQ_j6ga-Wch',
+};
 const supabaseDeviceKey = 'piyasa:device';
 const supabaseTable = 'backtest_runs';
 
 function supabaseConfig() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(supabaseConfigKey) || 'null');
-    if (!saved?.url || !saved?.key) return null;
-    return { url: String(saved.url).trim().replace(/\/+$/, ''), key: String(saved.key).trim() };
-  } catch {
-    return null;
-  }
+  return supabaseProject;
 }
 
 function supabaseDeviceId() {
@@ -1951,9 +1951,7 @@ function setAccountState(text, tone = '') {
 
 function renderSupabaseAccount() {
   const session = readSupabaseSession();
-  if (!supabaseConfig()) {
-    setAccountState('Supabase bağlı değil.');
-  } else if (!session) {
+  if (!session) {
     setAccountState('Oturum yok; ilk eşitlemede cihaz oturumu açılır.');
   } else if (session.anonymous) {
     setAccountState(`Cihaz oturumu (anonim) · ${String(session.user_id || '').slice(0, 8)}…`, 'ready');
@@ -1980,10 +1978,6 @@ async function sendOtpCode() {
   const email = String(emailInput?.value || '').trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     setAccountState('Geçerli bir e-posta adresi gir.', 'error');
-    return;
-  }
-  if (!supabaseConfig()) {
-    setAccountState('Önce proje URL’si ve publishable anahtarı kaydedilmeli.', 'error');
     return;
   }
   setAccountState('Kod isteniyor…');
@@ -2041,10 +2035,6 @@ function setSupabaseState(text, tone = '') {
 }
 
 async function pullRemoteBacktest() {
-  if (!supabaseConfig()) {
-    setSupabaseState('Bağlı değil; kayıtlar yalnız bu bilgisayarda.');
-    return false;
-  }
   setSupabaseState('Kayıtlar Supabase’ten alınıyor…');
   try {
     const response = await supabaseRequest(`${supabaseTable}?select=symbol,interval,best,avg_r,trades,candles,systems,tested_at`);
@@ -2107,10 +2097,6 @@ function watchRemoteRefresh() {
 }
 
 async function pushRemoteBacktest(entry) {
-  if (!supabaseConfig()) {
-    setSupabaseState('Kayıt yalnız bu bilgisayarda tutuldu; Supabase bağlı değil.');
-    return;
-  }
   if (!isValidBacktestRecord(entry)) {
     setSupabaseState('Geçersiz geri test sonucu gönderilmedi.', 'error');
     return;
@@ -2139,20 +2125,6 @@ async function pushRemoteBacktest(entry) {
   }
 }
 
-function saveSupabaseSettings() {
-  const urlInput = document.querySelector('#supabase-url');
-  const keyInput = document.querySelector('#supabase-key');
-  const url = String(urlInput?.value || '').trim().replace(/\/+$/, '');
-  const key = String(keyInput?.value || '').trim();
-  if (!/^https:\/\/[^\s]+$/i.test(url) || !key) {
-    setSupabaseState('Proje URL’si https:// ile başlamalı ve publishable anahtarı girilmeli.', 'error');
-    return;
-  }
-  const previous = supabaseConfig();
-  if (!previous || previous.url !== url || previous.key !== key) writeSupabaseSession(null);
-  localStorage.setItem(supabaseConfigKey, JSON.stringify({ url, key }));
-  void refreshRemoteBacktest(true);
-}
 
 function renderBacktestMemory() {
   const element = document.querySelector('#backtest-memory');
@@ -2408,12 +2380,6 @@ function openSettings() {
   if (yahooRefresh) yahooRefresh.value = String(state.yahooRefreshMs);
   const cryptoSource = document.querySelector('#default-crypto-source');
   if (cryptoSource) cryptoSource.value = state.preferredCryptoSource;
-  const supabase = supabaseConfig();
-  const supabaseUrl = document.querySelector('#supabase-url');
-  const supabaseKey = document.querySelector('#supabase-key');
-  if (supabaseUrl) supabaseUrl.value = supabase?.url || '';
-  if (supabaseKey) supabaseKey.value = supabase?.key || '';
-  if (!supabase) setSupabaseState('Bağlı değil; kayıtlar yalnız bu bilgisayarda.');
   const accountEmail = readSupabaseSession()?.email;
   const emailInput = document.querySelector('#supabase-email');
   if (emailInput) emailInput.value = accountEmail || '';
@@ -2757,8 +2723,8 @@ function parseCustomSymbol(query) {
   });
 
   // Settings: Supabase backtest store and shared account
-  const saveSupabase = document.querySelector('#save-supabase');
-  if (saveSupabase) saveSupabase.addEventListener('click', saveSupabaseSettings);
+  const syncSupabase = document.querySelector('#sync-supabase');
+  if (syncSupabase) syncSupabase.addEventListener('click', () => void refreshRemoteBacktest(true));
   const sendOtp = document.querySelector('#send-otp');
   if (sendOtp) sendOtp.addEventListener('click', () => void sendOtpCode());
   const verifyOtp = document.querySelector('#verify-otp');
