@@ -39,7 +39,7 @@ Geri test, seçili sembolün son 5.000 mumunu sırayla oynatır; FVG, order bloc
 Kurulum:
 
 1. **Authentication → Providers → Anonymous sign-ins** anahtarını açın.
-2. **SQL Editor**'de [supabase/schema.sql](supabase/schema.sql) dosyasını çalıştırın. Tabloyu daha önce oluşturduysanız [supabase/migrate-auth.sql](supabase/migrate-auth.sql) dosyasını çalıştırın; sahipsiz eski satırlar RLS yüzünden görünmez olur.
+2. **Sıfırdan kurulum (önerilen):** **SQL Editor**'de [supabase/reset.sql](supabase/reset.sql) dosyasını çalıştırın. Var olan uygulama tablolarını silip güncel şemayla baştan kurar; başka dosya gerekmez. Eski bir kurulumu güncellemek için ayrıca [supabase/migrate-auth.sql](supabase/migrate-auth.sql), [supabase/migrate-validation.sql](supabase/migrate-validation.sql), [supabase/migrate-delete-policy.sql](supabase/migrate-delete-policy.sql) ve [supabase/signal-log.sql](supabase/signal-log.sql) dosyaları kullanılabilir.
 Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum aralığı listesi, işlem/mum sayısı aralıkları, ortalama R sınırı ve `systems` alanının nesne olması. Uygulama aynı kuralları göndermeden önce ve çekerken de uygular; geçersiz eski satırlar için [supabase/migrate-validation.sql](supabase/migrate-validation.sql) dosyasını çalıştırın. Kayıt silme düğmesi için [supabase/migrate-delete-policy.sql](supabase/migrate-delete-policy.sql), sinyal günlüğü için [supabase/signal-log.sql](supabase/signal-log.sql) dosyasını çalıştırın.
 
 3. Proje URL'si ve **publishable** anahtar (`sb_publishable_…`) uygulamada gömülüdür; ayardan girilmez ve değiştirilemez. Başka bir projeye taşımak için `src/app.js` içindeki `supabaseProject` sabitini güncelleyin. Secret/service_role anahtarı hiçbir yerde kullanılmaz.
