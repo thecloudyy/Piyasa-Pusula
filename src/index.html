@@ -228,7 +228,7 @@
           </div>
           <div class="settings-section">
             <h3>Geri test deposu (Supabase)</h3>
-            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur ve cihazlar arasında paylaşılır. Tabloyu depodaki supabase/schema.sql ile bir kez oluştur; buraya yalnızca proje URL’si ve publishable (anon) anahtarı girilir. Secret anahtarı girme.</p>
+            <p class="settings-desc">Öğrenilen kurulum ağırlıkları Supabase’teki Postgres tablosunda tutulur. Tabloyu supabase/schema.sql ile bir kez oluştur, Supabase’te anonim girişi aç. Her cihaz kendi anonim oturumunu açar ve yalnız kendi satırlarını görebilir; buraya proje URL’si ve publishable (anon) anahtarı girilir. Secret anahtarı girme.</p>
             <div class="form-row">
               <label class="key-label" for="supabase-url">Proje URL</label>
               <input id="supabase-url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off"/>

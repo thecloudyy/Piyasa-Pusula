@@ -1727,10 +1727,11 @@ function rememberBacktest(results, bars) {
 
 /* ── Supabase deposu ───────────────────────────────────────
    The learned profiles are the only state worth keeping, so they live in one
-   Postgres table and every device reads the same rows. Local storage stays the
-   working copy: a missing URL, an offline machine or a failed request never
-   blocks a backtest. The anon key is public by design, which is why the table
-   is written through it and scoped by a device id instead of a login. */
+   Postgres table. Local storage stays the working copy: a missing URL, an
+   offline machine or a failed request never blocks a backtest. Each device
+   signs in anonymously, and Row Level Security ties every row to auth.uid(),
+   so the publishable key alone reaches nothing and each device only sees and
+   changes its own runs. */
 const supabaseConfigKey = 'piyasa:supabase';
 const supabaseDeviceKey = 'piyasa:device';
 const supabaseTable = 'backtest_runs';
@@ -1756,25 +1757,102 @@ function supabaseDeviceId() {
   return device;
 }
 
-async function supabaseRequest(path, options = {}) {
+const supabaseSessionKey = 'piyasa:supabase-session';
+
+function readSupabaseSession() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(supabaseSessionKey) || 'null');
+    return saved?.access_token && saved?.refresh_token ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSupabaseSession(session) {
+  if (session) localStorage.setItem(supabaseSessionKey, JSON.stringify(session));
+  else localStorage.removeItem(supabaseSessionKey);
+}
+
+function sessionFromAuth(payload, previous = {}) {
+  return {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token || previous.refresh_token,
+    expires_at: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
+    user_id: payload.user?.id || previous.user_id || null,
+  };
+}
+
+async function authRequest(path, body) {
   const config = supabaseConfig();
   if (!config) throw new Error('Supabase adresi girilmedi.');
   // Publishable and secret keys (sb_…) are opaque strings, not JWTs, so they
-  // belong on the apikey header alone; only a legacy eyJ… key also authorises
-  // as a bearer token.
+  // travel on the apikey header only; a legacy eyJ… key also authorises as a
+  // bearer token.
   const auth = config.key.startsWith('eyJ') ? { Authorization: `Bearer ${config.key}` } : {};
-  const response = await fetch(`${config.url}/rest/v1/${path}`, {
+  const response = await fetch(`${config.url}/auth/v1/${path}`, {
+    method: 'POST',
+    headers: { apikey: config.key, ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.msg || payload.error_description || payload.error_code || `Auth ${response.status}`);
+  return payload;
+}
+
+/* One anonymous account per device: Supabase issues a real JWT and every row is
+   checked against auth.uid(), so the public key by itself can no longer read or
+   rewrite anything. */
+async function ensureSupabaseSession(force = false) {
+  const current = readSupabaseSession();
+  if (!force && current && current.expires_at - 60_000 > Date.now()) return current;
+  if (current?.refresh_token) {
+    try {
+      const refreshed = await authRequest('token?grant_type=refresh_token', { refresh_token: current.refresh_token });
+      const session = sessionFromAuth(refreshed, current);
+      writeSupabaseSession(session);
+      return session;
+    } catch {
+      writeSupabaseSession(null);
+    }
+  }
+  const created = await authRequest('signup', { data: {}, gotrue_meta_security: {} });
+  if (!created?.access_token) throw new Error('Anonim oturum açılamadı.');
+  const session = sessionFromAuth(created);
+  writeSupabaseSession(session);
+  return session;
+}
+
+function supabaseMessage(error) {
+  const text = String(error?.message || error || '');
+  if (/anonymous_provider_disabled|Anonymous sign-ins are disabled/i.test(text)) {
+    return 'Anonim giriş kapalı: Supabase → Authentication → Providers → Anonymous sign-ins açılmalı.';
+  }
+  if (/relation .* does not exist|Could not find the table/i.test(text)) {
+    return 'Tablo yok: supabase/schema.sql (veya migrate-auth.sql) çalıştırılmalı.';
+  }
+  if (/\(401\)|JWT|invalid claim/i.test(text)) {
+    return `Oturum doğrulanamadı: ${text}`;
+  }
+  return text || 'Supabase bağlantısı kurulamadı.';
+}
+
+async function supabaseRequest(path, options = {}) {
+  const config = supabaseConfig();
+  if (!config) throw new Error('Supabase adresi girilmedi.');
+  const send = async (session) => fetch(`${config.url}/rest/v1/${path}`, {
     ...options,
     headers: {
       apikey: config.key,
-      ...auth,
+      Authorization: `Bearer ${session.access_token}`,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
   });
+  let response = await send(await ensureSupabaseSession());
+  if (response.status === 401) response = await send(await ensureSupabaseSession(true));
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    throw new Error(`Supabase ${response.status}${detail ? ` · ${detail.slice(0, 120)}` : ''}`);
+    throw new Error(`Supabase ${response.status}${detail ? ` · ${detail.slice(0, 140)}` : ''}`);
   }
   return response;
 }
@@ -1819,7 +1897,7 @@ async function pullRemoteBacktest() {
     setSupabaseState(merged ? `${merged} kayıt Supabase’ten güncellendi.` : 'Supabase güncel; yerel kayıtlar daha yeni.', 'ready');
     return true;
   } catch (error) {
-    setSupabaseState(String(error?.message || error || 'Supabase bağlantısı kurulamadı.'), 'error');
+    setSupabaseState(supabaseMessage(error), 'error');
     return false;
   }
 }
@@ -1831,7 +1909,7 @@ async function pushRemoteBacktest(entry) {
   }
   setSupabaseState('Sonuç Supabase’e yazılıyor…');
   try {
-    await supabaseRequest(`${supabaseTable}?on_conflict=device,symbol,interval`, {
+    await supabaseRequest(`${supabaseTable}?on_conflict=user_id,symbol,interval`, {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify([{
@@ -1848,7 +1926,7 @@ async function pushRemoteBacktest(entry) {
     });
     setSupabaseState(`Sonuç Supabase’e kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
   } catch (error) {
-    setSupabaseState(String(error?.message || error || 'Supabase’e yazılamadı.'), 'error');
+    setSupabaseState(supabaseMessage(error), 'error');
   }
 }
 
@@ -1858,9 +1936,11 @@ function saveSupabaseSettings() {
   const url = String(urlInput?.value || '').trim().replace(/\/+$/, '');
   const key = String(keyInput?.value || '').trim();
   if (!/^https:\/\/[^\s]+$/i.test(url) || !key) {
-    setSupabaseState('Proje URL’si https:// ile başlamalı ve anon anahtarı girilmeli.', 'error');
+    setSupabaseState('Proje URL’si https:// ile başlamalı ve publishable anahtarı girilmeli.', 'error');
     return;
   }
+  const previous = supabaseConfig();
+  if (!previous || previous.url !== url || previous.key !== key) writeSupabaseSession(null);
   localStorage.setItem(supabaseConfigKey, JSON.stringify({ url, key }));
   void pullRemoteBacktest();
 }

@@ -34,7 +34,15 @@ Ayarlar penceresinden uyumlu API anahtarını uygulamanın Windows Kimlik Bilgis
 
 Geri test, seçili sembolün son 5.000 mumunu sırayla oynatır; FVG, order block, arz/talep, EMA 9/21, RSI 14, MACD ve VWAP kurulumlarını aynı ATR stopu ve 2R hedefiyle ölçer. Ölçülen ortalama R, canlı işlem puanında kurulum ağırlığına dönüşür; aynı mumda iki seviye de görülürse işlem zarar sayılır ve pozisyonlar üst üste binmez.
 
-Öğrenilen profiller Supabase'teki `public.backtest_runs` tablosunda tutulur. Kurulum: Supabase panelinde **SQL Editor**'e [supabase/schema.sql](supabase/schema.sql) dosyasını yapıştırıp çalıştırın, ardından **Project Settings → API** bölümündeki proje URL'sini ve **publishable** anahtarını (`sb_publishable_…`, eski adı `anon public`) uygulamada **Ayarlar → Uygulama → Geri test deposu** alanlarına girip kaydedin. Tablo herkese açıktır (uygulama oturum açmaz); anon anahtarı zaten istemciyle dağıtılır, bu yüzden tabloya kişisel veri koymayın ve secret/service_role anahtarını uygulamaya girmeyin.
+Öğrenilen profiller Supabase'teki `public.backtest_runs` tablosunda tutulur. Her cihaz açılışta **anonim Supabase oturumu** açar (JWT) ve Row Level Security her satırı `auth.uid()` ile o cihazın kullanıcısına bağlar: publishable anahtarı tek başına ne satır okur ne satır yazar, bir cihaz diğerinin kaydını göremez veya değiştiremez.
+
+Kurulum:
+
+1. **Authentication → Providers → Anonymous sign-ins** anahtarını açın.
+2. **SQL Editor**'de [supabase/schema.sql](supabase/schema.sql) dosyasını çalıştırın. Tabloyu daha önce oluşturduysanız [supabase/migrate-auth.sql](supabase/migrate-auth.sql) dosyasını çalıştırın; sahipsiz eski satırlar RLS yüzünden görünmez olur.
+3. **Project Settings → API** bölümündeki proje URL'sini ve **publishable** anahtarını (`sb_publishable_…`, eski adı `anon public`) uygulamada **Ayarlar → Uygulama → Geri test deposu** alanlarına girip kaydedin. Secret/service_role anahtarını uygulamaya girmeyin.
+
+Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Anonim oturum cihaz başına ayrı olduğu için öğrenilen ağırlıklar cihazlar arasında paylaşılmaz; ortak havuz istenirse Supabase Auth üzerinden e-posta ile oturum açıp aynı kullanıcıya bağlanmak gerekir.
 
 Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açılışta Supabase'teki daha yeni kayıtlar yerel kayıtların üzerine yazılır. Mum geçmişi saklanmaz, her test çalışmasında sağlayıcıdan yeniden çekilir. Masaüstü uygulamasının CSP'si yalnızca `https://*.supabase.co` adreslerine izin verir.
 
