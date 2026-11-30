@@ -708,7 +708,7 @@ async fn analyze_live_market(model: String, context: Value) -> Result<String, St
             "messages": [
                 {
                     "role": "system",
-                    "content": "Canlı piyasa ekranı için kısa Türkçe analiz sun. Yalnızca verilen anlık fiyat, son gün içi mumlar ve hesaplanmış göstergeleri kullan. Veride olmayan destek/direnç veya haber uydurma. Sinyal puanının belirsizliğini ve riskleri belirt; kesin getiri ya da yatırım tavsiyesi verme."
+                    "content": "Canlı piyasa ekranı için kısa Türkçe analiz sun. Bağlamdaki financeSkills alanı himself65/finance-skills deposundaki SEPA ve çoklu zaman dilimi kurallarından uyarlanmıştır; sunulan kontrol listesini ve kuralları uygula. Yalnızca verilen anlık fiyat, mumlar, göstergeler, günlük trend şablonu ve işlem planını kullan; veride olmayan seviye, haber, temel veri ya da göreli güç uydurma, ölçülmeyen maddeyi \"ölçülmüyor\" diye işaretle. Yanıtı şu sırayla ve kısa tut: 1) Durum: Stage 2 mi değil mi ve gerekçesi. 2) Trend şablonu: sekiz maddeyi geçti/kaldı diye say, değerlerini yaz. 3) Giriş: pivot veya +%5 bölgesi ve 1,5 kat hacim şartı sağlanıyor mu. 4) Risk: stop mesafesi, 2:1 ödül/risk kontrolü ve önerilen risk yüzdesi. 5) Karar: uygun, izle veya vazgeç; her durumda belirsizliği belirt. Kesin getiri vaadi ya da yatırım tavsiyesi verme."
                 },
                 { "role": "user", "content": context_text }
             ]
@@ -1194,8 +1194,8 @@ fn open_mini(app: tauri::AppHandle) -> Result<(), String> {
     }
     tauri::WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("index.html?mini=1".into()))
         .title("Piyasa Pusula · mini")
-        .inner_size(360.0, 300.0)
-        .min_inner_size(300.0, 220.0)
+        .inner_size(380.0, 480.0)
+        .min_inner_size(320.0, 340.0)
         .resizable(true)
         .always_on_top(true)
         .build()

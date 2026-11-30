@@ -115,11 +115,21 @@
             </section>
 
             <section class="analysis-card ai-card">
-              <div class="card-heading"><div><h2>AI analizi</h2></div><button class="ai-settings-shortcut" id="open-settings-inline" type="button" aria-label="AI API anahtarını ayarla"><svg viewBox="0 0 20 20"><path d="M8.3 2.8h3.4l.5 2a5.7 5.7 0 0 1 1.2.7l2-.5 1.7 3-1.5 1.4v1.4l1.5 1.4-1.7 3-2-.5a5.7 5.7 0 0 1-1.2.7l-.5 2H8.3l-.5-2a5.7 5.7 0 0 1-1.2-.7l-2 .5-1.7-3 1.5-1.4V9.4L2.9 8l1.7-3 2 .5a5.7 5.7 0 0 1 1.2-.7l.5-2Z"/><circle cx="10" cy="10" r="2.2"/></svg></button></div>
-              <label class="model-picker"><span>Model</span><select id="ai-model"></select></label>
-              <button class="ai-run" id="run-ai" type="button" disabled><span class="ai-run-icon"><svg viewBox="0 0 20 20"><path d="M10 2.5v4m0 7v4m7.5-7.5h-4m-7 0h-4m10.8-5.3-2.8 2.8m-5 5-2.8 2.8m10.6 0-2.8-2.8m-5-5-2.8-2.8"/><circle cx="10" cy="10" r="2"/></svg></span><span>Canlı grafiği yorumla</span></button>
-              <div class="ai-response" id="ai-response"><span class="ai-response-placeholder">Akış bağlandığında seçili model son fiyatı ve göstergeleri yorumlayabilir.</span></div>
-              <div class="ai-privacy">Fiyat ve gösterge özeti seçtiğin AI sağlayıcısına gönderilir.</div>
+              <details class="ai-details">
+                <summary class="ai-summary">
+                  <span class="ai-summary-title">AI analizi</span>
+                  <span class="ai-summary-note" id="ai-summary-note">SEPA trend şablonu · aç</span>
+                </summary>
+                <div class="ai-body">
+                  <div class="ai-actions">
+                    <label class="model-picker"><span>Model</span><select id="ai-model"></select></label>
+                    <button class="ai-settings-shortcut" id="open-settings-inline" type="button" aria-label="AI API anahtarını ayarla"><svg viewBox="0 0 20 20"><path d="M8.3 2.8h3.4l.5 2a5.7 5.7 0 0 1 1.2.7l2-.5 1.7 3-1.5 1.4v1.4l1.5 1.4-1.7 3-2-.5a5.7 5.7 0 0 1-1.2.7l-.5 2H8.3l-.5-2a5.7 5.7 0 0 1-1.2-.7l-2 .5-1.7-3 1.5-1.4V9.4L2.9 8l1.7-3 2 .5a5.7 5.7 0 0 1 1.2-.7l.5-2Z"/><circle cx="10" cy="10" r="2.2"/></svg></button>
+                  </div>
+                  <button class="ai-run" id="run-ai" type="button" disabled><span class="ai-run-icon"><svg viewBox="0 0 20 20"><path d="M10 2.5v4m0 7v4m7.5-7.5h-4m-7 0h-4m10.8-5.3-2.8 2.8m-5 5-2.8 2.8m10.6 0-2.8-2.8m-5-5-2.8-2.8"/><circle cx="10" cy="10" r="2"/></svg></span><span>Canlı grafiği yorumla</span></button>
+                  <div class="ai-response" id="ai-response"><span class="ai-response-placeholder">Akış bağlandığında seçili model son fiyatı ve göstergeleri yorumlayabilir.</span></div>
+                  <div class="ai-privacy">Fiyat ve gösterge özeti seçtiğin AI sağlayıcısına gönderilir.</div>
+                </div>
+              </details>
             </section>
 
           </aside>

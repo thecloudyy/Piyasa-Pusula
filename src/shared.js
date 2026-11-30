@@ -200,6 +200,61 @@ export function sensitivitySpread(values) {
   return { min, max, spread: max - min, stable: min > 0 };
 }
 
+/* Minervini's eight-condition trend template, computed from daily bars. The
+   relative-strength condition needs an index comparison the app does not fetch,
+   so it is returned as unknown instead of being guessed. */
+export function trendTemplate(bars) {
+  if (!Array.isArray(bars) || bars.length < 60) return null;
+  const closes = bars.map((bar) => Number(bar.close)).filter(Number.isFinite);
+  if (closes.length < 60) return null;
+  const price = closes.at(-1);
+  const average = (period, offset = 0) => {
+    const end = closes.length - offset;
+    if (end < period) return null;
+    const slice = closes.slice(end - period, end);
+    return slice.reduce((sum, value) => sum + value, 0) / period;
+  };
+  const ma50 = average(50);
+  const ma150 = average(150);
+  const ma200 = average(200);
+  const ma200Before = average(200, 20);
+  const year = closes.slice(-250);
+  const high = Math.max(...year);
+  const low = Math.min(...year);
+  const volumeWindow = bars.slice(-21, -1).map((bar) => Number(bar.volume)).filter((value) => Number.isFinite(value) && value > 0);
+  const volumeAverage = volumeWindow.length ? volumeWindow.reduce((sum, value) => sum + value, 0) / volumeWindow.length : null;
+  const lastVolume = Number(bars.at(-1).volume);
+  const volumeRatio = volumeAverage ? lastVolume / volumeAverage : null;
+
+  const checks = [
+    { rule: 'Fiyat 150 ve 200 günlük ortalamanın üzerinde', pass: Boolean(ma150 && ma200 && price > ma150 && price > ma200), value: `${price.toFixed(2)} / ${fmtOrDash(ma150)} / ${fmtOrDash(ma200)}` },
+    { rule: '150 günlük ortalama 200 günlüğün üzerinde', pass: Boolean(ma150 && ma200 && ma150 > ma200), value: `${fmtOrDash(ma150)} / ${fmtOrDash(ma200)}` },
+    { rule: '200 günlük ortalama en az bir aydır yükseliyor', pass: Boolean(ma200 && ma200Before && ma200 > ma200Before), value: `${fmtOrDash(ma200)} / ${fmtOrDash(ma200Before)}` },
+    { rule: '50 günlük ortalama 150 ve 200 günlüğün üzerinde', pass: Boolean(ma50 && ma150 && ma200 && ma50 > ma150 && ma50 > ma200), value: `${fmtOrDash(ma50)} / ${fmtOrDash(ma150)} / ${fmtOrDash(ma200)}` },
+    { rule: 'Fiyat 50 günlük ortalamanın üzerinde', pass: Boolean(ma50 && price > ma50), value: `${price.toFixed(2)} / ${fmtOrDash(ma50)}` },
+    { rule: 'Fiyat 52 haftalık dibin en az %30 üzerinde', pass: low > 0 && (price - low) / low >= 0.3, value: `%${low > 0 ? (((price - low) / low) * 100).toFixed(1) : '—'}` },
+    { rule: 'Fiyat 52 haftalık tepenin %25 yakınında', pass: high > 0 && (high - price) / high <= 0.25, value: `%${high > 0 ? (((high - price) / high) * 100).toFixed(1) : '—'}` },
+    { rule: 'Göreli güç (endeks karşılaştırması)', pass: null, value: 'bu uygulamada ölçülmüyor' },
+  ];
+  return {
+    price: Number(price.toFixed(6)),
+    ma50: ma50 === null ? null : Number(ma50.toFixed(6)),
+    ma150: ma150 === null ? null : Number(ma150.toFixed(6)),
+    ma200: ma200 === null ? null : Number(ma200.toFixed(6)),
+    ma200Rising: Boolean(ma200 && ma200Before && ma200 > ma200Before),
+    volumeRatio: volumeRatio === null ? null : Number(volumeRatio.toFixed(2)),
+    yearChangePercent: low > 0 ? Number((((price - year[0]) / year[0]) * 100).toFixed(1)) : null,
+    checks,
+    passes: checks.filter((check) => check.pass === true).length,
+    total: checks.filter((check) => check.pass !== null).length,
+    dailyBars: closes.length,
+  };
+}
+
+function fmtOrDash(value) {
+  return value === null || !Number.isFinite(value) ? '—' : value.toFixed(2);
+}
+
 /* A tapped-out watchlist scan is ranked by the same risk-adjusted rule the
    single-symbol table uses, so two symbols cannot be compared by raw totals. */
 export function rankScanRows(rows) {

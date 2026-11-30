@@ -26,9 +26,17 @@ Canlı kripto ve maden puanı, yeni WebSocket tick'leri geldikçe yeniden hesapl
 
 BIST ve dünya endeksleri Yahoo Finance'ten alınır; Yahoo verisi gecikmeli olduğundan bu enstrümanlarda gerçek zamanlı puan ve AI analizi kapalıdır. Piyasa açık/kapalı rozeti bu kaynakların seans bilgisini kullanır; kaynak seans bilgisi yoksa borsa saat dilimi takvimine göre tahmin verir, tatilleri doğrulayamaz. Kripto ve Bybit XAUUSDT/XAGUSDT perpetual sözleşmeleri 7/24 işlem görür. Bybit XAUUSDT/XAGUSDT sözleşmeleri spot XAU/USD veya XAG/USD fiyatı değildir; spot altın kotasyonu ayrı bir TradingView enstrümanıdır. Kaynaklar arasında piyasa kapsamı ve fiyat farkları olabilir.
 
+## Arayüz yerleşimi
+
+Pencere kaydırmaz: sol pano, grafik, gösterge şeridi ve sağ kart aynı yüksekliği paylaşır; sağ kartta yalnız içerik listesi gerekirse kayar, AI analizi varsayılan olarak kapalı bir başlığa indirgenmiştir (tıklayınca açılır). Kısa pencerelerde (yükseklik ≤ 820 px) pazar notu ve puan açıklaması, ≤ 720 px'te AI kartı ve yasal not gizlenir; alt şerit hiçbir zaman pencerenin altında kalmaz. Küçük pencere (mini) yalnız fiyat, puan, kurulum listesi ve işlem planını gösterir, kaydırma çubuğu yoktur.
+
+Yerleşim fikirleri [dannysmith/tauri-template](https://github.com/dannysmith/tauri-template) şablonundan alınmıştır: katlanabilir paneller, komut paleti (Ctrl+K ile sembol arama), kısa bildirimler ve pencere yönetimi. Şablonun React/shadcn yığını bu uygulamaya taşınmadı; yalnız yerleşim ve davranış örnek alındı.
+
 ## AI anahtarı
 
 Ayarlar penceresinden uyumlu API anahtarını uygulamanın Windows Kimlik Bilgisi Yöneticisi'ne kaydedin. Uygulama anahtarı kaynak koduna yazmaz, web katmanına döndürmez. Sağlayıcı adresi `https://gpt.crax.lol/v1` olarak sabittir. Bağlantı denetimi anahtarın kabul edilmesini ve sağlayıcının model listesini doğrular. API anahtarının sağlayıcı hesabında kullanılabilir olduğundan emin olun.
+
+AI analizi, [himself65/finance-skills](https://github.com/himself65/finance-skills) deposundaki `sepa-strategy` ve çoklu zaman dilimi kurallarından uyarlanmış bir kontrol listesiyle çalışır: sekiz koşullu trend şablonu (50/150/200 günlük ortalamalar, 200'ün eğimi, 52 haftalık konum), pivot kırılımı ve 1,5 kat hacim şartı, en az 2:1 ödül/risk ve risk yüzdesine dayalı adet hesabı. Günlük mumlardan hesaplanan bu tablo istekte modele gönderilir; ölçülemeyen madde (göreli güç) "ölçülmüyor" olarak işaretlenir ve modelden uydurması istenmez.
 
 ## Geri test deposu (Supabase)
 

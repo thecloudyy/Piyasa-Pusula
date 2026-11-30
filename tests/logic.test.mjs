@@ -13,6 +13,7 @@ import {
   sampleNote,
   sensitivitySpread,
   tradeCostR,
+  trendTemplate,
   scoreWaitingNotes,
   sessionFromLink,
   splitWalkForward,
@@ -138,6 +139,20 @@ test('a setup that only works at one setting is flagged', () => {
   assert.equal(fragile.stable, false);
   assert.equal(fragile.spread, 0.7);
   assert.equal(sensitivitySpread([0.3]), null);
+});
+
+test('the trend template passes on a steady advance and fails a decline', () => {
+  const rise = Array.from({ length: 260 }, (_, index) => ({ close: 100 * 1.003 ** index, volume: 1000 }));
+  const template = trendTemplate(rise);
+  assert.equal(template.total, 7);
+  assert.equal(template.passes, 7);
+  assert.equal(template.checks.at(-1).pass, null, 'göreli güç ölçülmüyor olarak kalmalı');
+  assert.equal(template.ma200Rising, true);
+
+  const fall = Array.from({ length: 260 }, (_, index) => ({ close: 300 * 0.997 ** index, volume: 1000 }));
+  const down = trendTemplate(fall);
+  assert.ok(down.passes <= 1);
+  assert.equal(trendTemplate(rise.slice(0, 40)), null);
 });
 
 test('the trading calendar names real days', () => {

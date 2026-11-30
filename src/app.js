@@ -17,6 +17,7 @@ import {
   sessionFromLink,
   splitWalkForward,
   tradeCostR,
+  trendTemplate,
   trustedLinkKind,
   weightFromStats,
 } from './shared.js';
@@ -2794,6 +2795,7 @@ function renderTradePlan(action, confidence) {
   const atr = state.candles.length ? atrSeries(state.candles, backtestSettings.atrPeriod).at(-1) : null;
   if (action === 'HOLD' || !state.live || !bar || !Number.isFinite(atr) || atr <= 0) {
     host.hidden = true;
+    state.lastTradePlan = null;
     return;
   }
   const settings = readPlanSettings();
@@ -2809,6 +2811,14 @@ function renderTradePlan(action, confidence) {
   const heading = document.createElement('div');
   heading.className = 'trade-plan-head';
   heading.textContent = `İşlem planı · puan ${Math.round(Number(confidence) || 0)}`;
+  state.lastTradePlan = {
+    direction: action === 'BUY' ? 'AL' : 'SAT',
+    entry: Number(entry.toFixed(6)),
+    stop: Number(stop.toFixed(6)),
+    target: Number(target.toFixed(6)),
+    riskPercent: settings.risk,
+    units: Number(units.toFixed(4)),
+  };
   host.append(
     heading,
     planRow('Yön', action === 'BUY' ? 'AL' : 'SAT', action === 'BUY' ? 'up' : 'down'),
@@ -3219,6 +3229,15 @@ async function runAiAnalysis() {
   ui.runAi.classList.add('loading');
   ui.aiResponse.textContent = `${ui.model.value} canlı mumları inceliyor…`;
   const market = selectedMarket();
+  // The SEPA trend template needs daily bars, which are fetched once and cached.
+  let dailyTemplate = null;
+  try {
+    const dailyBars = await fetchHistoryFor(market, '1d', 300);
+    dailyTemplate = trendTemplate(dailyBars);
+  } catch {
+    dailyTemplate = null;
+  }
+  const aksiyon = ui.scoreDirection.textContent;
   const context = {
     symbol: state.symbol,
     source: sourceNames[state.source],
@@ -3236,6 +3255,21 @@ async function runAiAnalysis() {
       volumeRatio: ui.volumeRatio.textContent,
     },
     recentIntradayCandles: state.candles.slice(-12),
+    action: aksiyon,
+    higherTimeframe: state.higherTrend ? { interval: state.higherTrendInterval, direction: state.higherTrend } : null,
+    financeSkills: {
+      source: 'himself65/finance-skills · sepa-strategy + tradingview-mcp fikirleri',
+      trendTemplate: dailyTemplate,
+      rules: [
+        'SEPA: yalnız Stage 2 (fiyat > 50/150/200 ortalamalar, ortalamalar yukarı sıralı, 200 yükseliyor) alım için uygundur.',
+        'Giriş yalnız pivot (konsolidasyon tepesi) kırılımında; pivot +%5 üzerinde kovalamak yok.',
+        'Kırılım hacmi 20 günlük ortalamanın en az 1,5 katı olmalı.',
+        'Stop girişe en fazla %7-8 uzaklıkta, ödül/risk en az 2:1; değilse işlem yok.',
+        'Risk yüzdeli pozisyon: adet = (hesap × risk%) / (giriş − stop).',
+        'Piyasa ortamı zayıfsa (üst aralık aşağı, hacim yok) risk düşür veya işlem yok.',
+      ],
+      positionPlan: state.lastTradePlan || null,
+    },
     note: `${market?.name || state.symbol}. Fiyat ve mumlar ${sourceNames[state.source]} canlı akışından gelir.`,
   };
   try {
@@ -3278,6 +3312,8 @@ async function refreshAiModels(showResult) {
     if (!models.length) throw new Error('Sağlayıcı kullanılabilir model listelemedi.');
     state.aiModels = models;
     state.aiReady = true;
+    const note = document.querySelector('#ai-summary-note');
+    if (note) note.textContent = 'SEPA trend şablonu · hazır';
     populateModels(models, defaultModel);
     populateSettingsModels(models, defaultModel);
     ui.settingsState.textContent = 'AI hazır';
