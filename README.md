@@ -46,7 +46,11 @@ Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum ara
 
 Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Giriş yapılmayan cihazlar anonim kullanıcı olarak kendi havuzlarını kullanır.
 
-**Ortak hesap (e-posta kodu).** Ayarlar → Uygulama → Ortak hesap bölümünde e-posta girip **Kod gönder**'e basın, e-postadaki 6 haneli kodu **Kodu doğrula** ile onaylayın. Aynı e-posta ile giriş yapan tüm cihazlar aynı `auth.uid()` altında toplanır ve tek havuzu paylaşır. Kodu göstermek için Supabase'de **Authentication → Emails → Magic Link** şablonuna `{{ .Token }}` ekleyin; eklemezseniz e-postadaki bağlantının tamamı koda yapıştırılabilir. **Oturumu kapat** cihazı yeniden anonim oturuma döndürür. Hesaba geçerken cihazın anonim havuzu hesaba taşınmaz, yerel önbellek yeni sahibinin kayıtlarıyla yeniden kurulur.
+**Ortak hesap (e-posta kodu).** Ayarlar → Uygulama → Ortak hesap bölümünde e-posta girip **Kod gönder**'e basın, e-postadaki 6 haneli kodu (ya da bağlantının tamamını) **Kodu doğrula** ile onaylayın. Aynı e-posta ile giriş yapan tüm cihazlar aynı `auth.uid()` altında toplanır ve tek havuzu paylaşır.
+
+E-postada kod görmek için Supabase'de **Authentication → Emails** altındaki **Confirm signup** ve **Magic Link** şablonlarına `{{ .Token }}` ekleyin: yeni adresler "Confirm signup", mevcut adresler "Magic Link" şablonunu alır. Şablonu değiştirmezseniz e-postada yalnız bağlantı olur; bağlantıya **tıklamadan** kopyalayıp kod alanına yapıştırın (uygulama `type=signup`/`magiclink` ayrımını kendisi yapar). Bağlantıya tıklarsanız oturum tarayıcıda açılır, uygulamada açılmaz.
+
+**Oturumu kapat** cihazı yeniden anonim oturuma döndürür. Hesaba geçerken cihazın anonim havuzu hesaba taşınmaz, yerel önbellek yeni sahibinin kayıtlarıyla yeniden kurulur.
 
 Kayıtlar uygulama açılışında, Ayarlar veya geri test paneli açıldığında, pencereye geri dönüldüğünde ve 5 dakikada bir çekilir; istekler aynı anda tek çekme ve en fazla 2 dakikada bir olacak şekilde sınırlanır, böylece pencere değiştirmek projeye istek yağdırmaz.
 

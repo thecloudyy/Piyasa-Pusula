@@ -1854,19 +1854,32 @@ async function sendEmailOtp(email) {
   await authRequest('otp', { email, create_user: true, gotrue_meta_security: {} });
 }
 
-function tokenHashFrom(input) {
-  const match = /[?&]token_hash=([^&\s]+)/.exec(input) || /[?&]token=([^&\s]+)/.exec(input);
-  if (!match) return null;
-  const raw = decodeURIComponent(match[1]);
-  return /^\d{6}$/.test(raw) ? null : raw;
+const authVerifyTypes = ['signup', 'magiclink', 'invite', 'recovery', 'email_change', 'email'];
+
+/* A confirmation link looks like …/auth/v1/verify?token=…&type=signup, so the
+   type has to travel with the token; guessing magiclink breaks new sign-ups. */
+function linkTokenFrom(input) {
+  const hash = /[?&]token_hash=([^&\s]+)/.exec(input);
+  const token = /[?&]token=([^&\s]+)/.exec(input);
+  const type = /[?&]type=([^&\s]+)/.exec(input)?.[1];
+  const linkType = type && authVerifyTypes.includes(type) ? type : 'magiclink';
+  if (hash) return { token_hash: decodeURIComponent(hash[1]), type: linkType };
+  if (token) return { token: decodeURIComponent(token[1]), type: linkType };
+  return null;
 }
 
-/* A magic-link mail can be pasted as is, otherwise the six digit code from the
-   mail is verified directly. */
+/* Either the six digit code or the whole link from the mail works. A first
+   sign-up answers to type signup while a later sign-in answers to email, so a
+   code is tried both ways before the error is shown. */
 async function verifyEmailOtp(email, code) {
-  const hash = tokenHashFrom(code);
-  if (hash) return authRequest('verify', { token_hash: hash, type: 'magiclink' });
-  return authRequest('verify', { email, token: code, type: 'email' });
+  const link = linkTokenFrom(code);
+  if (link) return authRequest('verify', link);
+  try {
+    return await authRequest('verify', { email, token: code, type: 'email' });
+  } catch (error) {
+    if (!/expired|invalid/i.test(String(error?.message || ''))) throw error;
+    return authRequest('verify', { email, token: code, type: 'signup' });
+  }
 }
 
 /* Without a signed-in account a device gets its own anonymous user, and every
@@ -1998,7 +2011,7 @@ async function verifyOtpCode() {
     setAccountState('E-postadaki kodu gir.', 'error');
     return;
   }
-  if (!tokenHashFrom(code) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  if (!linkTokenFrom(code) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     setAccountState('Geçerli bir e-posta adresi gir.', 'error');
     return;
   }
