@@ -146,6 +146,7 @@ const state = {
   yahooRefreshMs: 60_000,
   preferredCryptoSource: 'bybit',
   theme: 'ocean',
+  candleScheme: 'theme',
 };
 
 const ui = {
@@ -3374,7 +3375,7 @@ function openSettings() {
   const themeSelect = document.querySelector('#theme-select');
   if (themeSelect) themeSelect.value = state.theme;
   const candleColors = document.querySelector('#candle-colors');
-  if (candleColors) candleColors.value = 'default';
+  if (candleColors) candleColors.value = state.candleScheme || 'theme';
   const liveTimeout = document.querySelector('#live-timeout');
   if (liveTimeout) liveTimeout.value = String(state.liveTimeoutMs);
   const yahooRefresh = document.querySelector('#yahoo-refresh');
@@ -3489,6 +3490,7 @@ function applyTheme(mode) {
   });
   emaFastSeries.applyOptions({ color: read('--ema-fast', '#58a6d6') });
   emaSlowSeries.applyOptions({ color: read('--ema-slow', '#9d8bd6') });
+  if (state.candleScheme === 'theme') applyCandleColors('theme');
   const themeSelect = document.querySelector('#theme-select');
   if (themeSelect) themeSelect.value = saved;
 }
@@ -3498,15 +3500,39 @@ const candlePalettes = {
   'blue-red': { up: '#4f8fd6', down: '#d96a63' },
   'green-red-traditional': { up: '#2f9e6e', down: '#cf5a52' },
 };
+const candleStoreKey = 'piyasa:candles';
 
+/* "theme" takes the palette's own --up/--down, so switching the theme also
+   recolours the candles. Other schemes pin their pair as inline variables. */
 function applyCandleColors(scheme) {
-  const palette = candlePalettes[scheme] || candlePalettes.default;
+  const root = document.documentElement;
+  let up;
+  let down;
+  if (scheme === 'theme') {
+    root.style.removeProperty('--up');
+    root.style.removeProperty('--down');
+    const styles = getComputedStyle(root);
+    up = styles.getPropertyValue('--up').trim() || '#3fae86';
+    down = styles.getPropertyValue('--down').trim() || '#d96a63';
+  } else {
+    const palette = candlePalettes[scheme] || candlePalettes.default;
+    up = palette.up;
+    down = palette.down;
+    root.style.setProperty('--up', up);
+    root.style.setProperty('--down', down);
+  }
+  state.candleScheme = scheme === 'theme' ? 'theme' : scheme;
+  try {
+    localStorage.setItem(candleStoreKey, state.candleScheme);
+  } catch {
+    /* the preference is a convenience */
+  }
   candleSeries.applyOptions({
-    upColor: palette.up, downColor: palette.down,
-    wickUpColor: palette.up, wickDownColor: palette.down,
+    upColor: up, downColor: down,
+    wickUpColor: up, wickDownColor: down,
   });
-  document.documentElement.style.setProperty('--up', palette.up);
-  document.documentElement.style.setProperty('--down', palette.down);
+  const select = document.querySelector('#candle-colors');
+  if (select) select.value = state.candleScheme;
 }
 
 function registerEvents() {
@@ -3828,7 +3854,7 @@ async function init() {
   applyTheme(localStorage.getItem(themeStoreKey) || state.theme);
   applyFee();
   void backfillOpenSignals();
-  applyCandleColors('default');
+  applyCandleColors(localStorage.getItem(candleStoreKey) || state.candleScheme);
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();
   watchRemoteRefresh();
