@@ -1902,15 +1902,31 @@ async function pullRemoteBacktest() {
   }
 }
 
-/* Opening the settings or the backtest panel refreshes the shared records, so
-   a machine picks up another device's newer runs without a restart. */
+/* The shared records are pulled when a panel opens, when the window becomes
+   active again and on a timer, so a machine picks up another device's newer
+   runs by itself. Requests are spaced out: one pull in flight at a time and at
+   most one every two minutes, so switching windows cannot flood the project. */
+const remotePullGapMs = 120_000;
+const remotePullIntervalMs = 300_000;
 let supabasePullPromise = null;
+let lastRemotePullAt = 0;
 
-function refreshRemoteBacktest() {
-  if (!supabasePullPromise) {
-    supabasePullPromise = pullRemoteBacktest().finally(() => { supabasePullPromise = null; });
-  }
+function refreshRemoteBacktest(force = false) {
+  if (supabasePullPromise) return supabasePullPromise;
+  if (!force && Date.now() - lastRemotePullAt < remotePullGapMs) return Promise.resolve(false);
+  lastRemotePullAt = Date.now();
+  supabasePullPromise = pullRemoteBacktest().finally(() => { supabasePullPromise = null; });
   return supabasePullPromise;
+}
+
+function watchRemoteRefresh() {
+  window.addEventListener('focus', () => void refreshRemoteBacktest());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refreshRemoteBacktest();
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') void refreshRemoteBacktest();
+  }, remotePullIntervalMs);
 }
 
 async function pushRemoteBacktest(entry) {
@@ -1935,6 +1951,7 @@ async function pushRemoteBacktest(entry) {
         tested_at: new Date(entry.at).toISOString(),
       }]),
     });
+    lastRemotePullAt = Date.now();
     setSupabaseState(`Sonuç Supabase’e kaydedildi · ${entry.symbol} ${intervalLabels[entry.interval] || entry.interval}.`, 'ready');
   } catch (error) {
     setSupabaseState(supabaseMessage(error), 'error');
@@ -1953,7 +1970,7 @@ function saveSupabaseSettings() {
   const previous = supabaseConfig();
   if (!previous || previous.url !== url || previous.key !== key) writeSupabaseSession(null);
   localStorage.setItem(supabaseConfigKey, JSON.stringify({ url, key }));
-  void refreshRemoteBacktest();
+  void refreshRemoteBacktest(true);
 }
 
 function renderBacktestMemory() {
@@ -2602,8 +2619,9 @@ async function init() {
   applyCandleColors('default');
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();
+  watchRemoteRefresh();
   renderMarketList();
-  void refreshRemoteBacktest();
+  void refreshRemoteBacktest(true);
   updateClock();
   window.setInterval(updateClock, 1000);
   void refreshAiStatus();

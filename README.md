@@ -44,6 +44,8 @@ Kurulum:
 
 Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Anonim oturum cihaz başına ayrı olduğu için öğrenilen ağırlıklar cihazlar arasında paylaşılmaz; ortak havuz istenirse Supabase Auth üzerinden e-posta ile oturum açıp aynı kullanıcıya bağlanmak gerekir.
 
+Kayıtlar uygulama açılışında, Ayarlar veya geri test paneli açıldığında, pencereye geri dönüldüğünde ve 5 dakikada bir çekilir; istekler aynı anda tek çekme ve en fazla 2 dakikada bir olacak şekilde sınırlanır, böylece pencere değiştirmek projeye istek yağdırmaz.
+
 Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açılışta Supabase'teki daha yeni kayıtlar yerel kayıtların üzerine yazılır. Mum geçmişi saklanmaz, her test çalışmasında sağlayıcıdan yeniden çekilir. Masaüstü uygulamasının CSP'si yalnızca `https://*.supabase.co` adreslerine izin verir.
 
 ## GitHub güncelleyicisi
