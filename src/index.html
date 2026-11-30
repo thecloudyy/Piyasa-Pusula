@@ -234,18 +234,13 @@
           </div>
           <div class="settings-section">
             <h3>Hesap</h3>
-            <p class="settings-desc">Giriş yapmazsan sonuçlar yalnız bu bilgisayarda kalır. E-postanı yaz, gelen kodu gir; aynı e-postayla giriş yaptığın her bilgisayar aynı sonuçları görür.</p>
+            <p class="settings-desc">Giriş yapmazsan sonuçlar yalnız bu bilgisayarda kalır. E-postanı yaz, gelen bağlantıya tıkla; uygulama açılıp girişi kendisi tamamlar. Aynı e-postayla giriş yaptığın her bilgisayar aynı sonuçları görür.</p>
             <div class="form-row">
               <label class="key-label" for="supabase-email">E-posta</label>
               <input id="supabase-email" type="email" placeholder="ornek@eposta.com" autocomplete="off"/>
             </div>
-            <div class="dialog-actions"><button class="secondary-button" id="send-otp" type="button">Kod gönder</button><button class="secondary-button" id="signout-supabase" type="button">Çıkış yap</button></div>
-            <div class="form-row">
-              <label class="key-label" for="supabase-otp">Gelen kod</label>
-              <input id="supabase-otp" type="text" placeholder="6 haneli kod ya da bağlantı" autocomplete="one-time-code"/>
-            </div>
-            <p class="settings-hint">E-postadaki bağlantıya tıklarsan uygulama açılıp girişi kendisi tamamlar. Kod da yazabilir, bağlantıyı kopyalayıp buraya yapıştırabilirsin.</p>
-            <div class="dialog-actions"><button class="primary-button" id="verify-otp" type="button">Giriş yap</button></div>
+            <div class="dialog-actions"><button class="secondary-button" id="send-otp" type="button">Bağlantı gönder</button><button class="secondary-button" id="signout-supabase" type="button">Çıkış yap</button></div>
+            <p class="settings-hint">Bağlantı gelmezse birkaç dakika sonra tekrar isteyebilirsin; aynı adrese kısa sürede çok istek atılırsa e-posta gecikir.</p>
             <div class="key-state" id="supabase-account"><span class="status-dot"></span><span>Giriş yapılmadı.</span></div>
           </div>
           <div class="settings-section">

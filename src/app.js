@@ -1858,20 +1858,6 @@ async function sendEmailOtp(email) {
   await authRequest(`otp?redirect_to=${redirect}`, { email, create_user: true, gotrue_meta_security: {} });
 }
 
-const authVerifyTypes = ['signup', 'magiclink', 'invite', 'recovery', 'email_change', 'email'];
-
-/* A confirmation link looks like …/auth/v1/verify?token=…&type=signup, so the
-   type has to travel with the token; guessing magiclink breaks new sign-ups. */
-function linkTokenFrom(input) {
-  const hash = /[?&]token_hash=([^&\s]+)/.exec(input);
-  const token = /[?&]token=([^&\s]+)/.exec(input);
-  const type = /[?&]type=([^&\s]+)/.exec(input)?.[1];
-  const linkType = type && authVerifyTypes.includes(type) ? type : 'magiclink';
-  if (hash) return { token_hash: decodeURIComponent(hash[1]), type: linkType };
-  if (token) return { token: decodeURIComponent(token[1]), type: linkType };
-  return null;
-}
-
 /* A clicked link lands on …/#access_token=…&refresh_token=… in whichever
    browser opened it, so that address is accepted as well: the session can then
    be handed to the app without asking for a new code. */
@@ -1901,10 +1887,6 @@ async function adoptTokenSession(tokens) {
   await adoptSupabaseSession(session, `Giriş yapıldı · ${user.email || 'hesap'}.`);
 }
 
-/* The app window itself may be the address a link redirected to, so a fresh
-   address is read once on start-up and its tokens are taken out of the bar. */
-/* The app window itself may be the address a link redirected to, so a fresh
-   address is read once on start-up and its tokens are taken out of the bar. */
 async function adoptLinkUrl(url) {
   const tokens = sessionFromLink(String(url || ''));
   if (!tokens) return false;
@@ -1944,20 +1926,6 @@ async function adoptAddressSession() {
   }
 }
 
-/* Either the six digit code or the whole link from the mail works. A first
-   sign-up answers to type signup while a later sign-in answers to email, so a
-   code is tried both ways before the error is shown. */
-async function verifyEmailOtp(email, code) {
-  const link = linkTokenFrom(code);
-  if (link) return authRequest('verify', link);
-  try {
-    return await authRequest('verify', { email, token: code, type: 'email' });
-  } catch (error) {
-    if (!/expired|invalid/i.test(String(error?.message || ''))) throw error;
-    return authRequest('verify', { email, token: code, type: 'signup' });
-  }
-}
-
 /* Without a signed-in account a device gets its own anonymous user, and every
    row is checked against auth.uid(), so the public key alone reaches nothing. An
    email sign-in replaces that anonymous session and shares one pool with every
@@ -1976,7 +1944,7 @@ async function ensureSupabaseSession(force = false) {
       writeSupabaseSession(null);
       // Never slide an expired account session into a new anonymous one: that
       // would look signed in while writing to a different pool.
-      if (account) throw new Error('Giriş süresi doldu; yeni kod iste.');
+      if (account) throw new Error('Giriş süresi doldu; yeni bağlantı iste.');
     }
   }
   const created = await authRequest('signup', { data: {}, gotrue_meta_security: {} });
@@ -1998,13 +1966,13 @@ function supabaseMessage(error) {
     return 'Test sonuçları şu an kaydedilemiyor.';
   }
   if (/over_email_send_rate_limit|rate limit/i.test(text)) {
-    return 'Çok sık kod istendi; birkaç dakika sonra tekrar dene.';
+    return 'Çok sık istendi; birkaç dakika sonra tekrar dene.';
   }
   if (/already been used|already used|invalid or has expired|invalid claim/i.test(text)) {
-    return 'Bu bağlantı zaten kullanılmış ya da süresi dolmuş; yeni kod iste.';
+    return 'Bağlantı zaten kullanılmış ya da süresi dolmuş; yeni bağlantı iste.';
   }
   if (/otp_expired|token has expired|expired/i.test(text)) {
-    return 'Kodun süresi doldu; yeni kod iste.';
+    return 'Bağlantının süresi doldu; yeni bağlantı iste.';
   }
   if (/Email not confirmed|Signups not allowed/i.test(text)) {
     return 'Bu e-posta ile giriş yapılamadı.';
@@ -2075,45 +2043,10 @@ async function sendOtpCode() {
     setAccountState('Geçerli bir e-posta adresi gir.', 'error');
     return;
   }
-  setAccountState('Kod gönderiliyor…');
+  setAccountState('Bağlantı gönderiliyor…');
   try {
     await sendEmailOtp(email);
-    setAccountState(`Kod gönderildi · ${email}. E-postana bak.`, 'ready');
-  } catch (error) {
-    setAccountState(supabaseMessage(error), 'error');
-  }
-}
-
-async function verifyOtpCode() {
-  const emailInput = document.querySelector('#supabase-email');
-  const codeInput = document.querySelector('#supabase-otp');
-  const email = String(emailInput?.value || '').trim();
-  const code = String(codeInput?.value || '').trim();
-  if (!code) {
-    setAccountState('E-postadaki kodu gir.', 'error');
-    return;
-  }
-  const tokens = sessionFromLink(code);
-  if (tokens) {
-    if (codeInput) codeInput.value = '';
-    setAccountState('Giriş yapılıyor…');
-    try {
-      await adoptTokenSession(tokens);
-    } catch (error) {
-      setAccountState(supabaseMessage(error), 'error');
-    }
-    return;
-  }
-  if (!linkTokenFrom(code) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    setAccountState('Geçerli bir e-posta adresi gir.', 'error');
-    return;
-  }
-  setAccountState('Kod kontrol ediliyor…');
-  try {
-    const payload = await verifyEmailOtp(email, code);
-    if (!payload?.access_token) throw new Error('Kod doğrulanamadı.');
-    if (codeInput) codeInput.value = '';
-    await adoptSupabaseSession(sessionFromAuth(payload), `Giriş yapıldı · ${payload.user?.email || email}.`);
+    setAccountState(`Bağlantı gönderildi · ${email}. E-postandaki bağlantıya tıkla.`, 'ready');
   } catch (error) {
     setAccountState(supabaseMessage(error), 'error');
   }
@@ -2833,8 +2766,6 @@ function parseCustomSymbol(query) {
   if (syncSupabase) syncSupabase.addEventListener('click', () => void refreshRemoteBacktest(true));
   const sendOtp = document.querySelector('#send-otp');
   if (sendOtp) sendOtp.addEventListener('click', () => void sendOtpCode());
-  const verifyOtp = document.querySelector('#verify-otp');
-  if (verifyOtp) verifyOtp.addEventListener('click', () => void verifyOtpCode());
   const signOut = document.querySelector('#signout-supabase');
   if (signOut) signOut.addEventListener('click', () => void signOutSupabase());
 
