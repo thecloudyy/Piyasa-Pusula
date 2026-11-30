@@ -4,10 +4,15 @@ import {
   bistHalfDays,
   bistHolidays,
   bybitInterval,
+  effectiveSample,
+  higherInterval,
   equityCurve,
   isValidBacktestRecord,
+  marketGroupKey,
   rankScanRows,
   sampleNote,
+  sensitivitySpread,
+  tradeCostR,
   scoreWaitingNotes,
   sessionFromLink,
   splitWalkForward,
@@ -101,6 +106,38 @@ test('every paused state has its own sentence', () => {
   for (const message of ['Akış bekleniyor', 'Canlı akış kesildi', 'Akış durakladı', 'Gösterge hazırlanıyor']) {
     assert.equal(typeof scoreWaitingNotes[message], 'string');
   }
+});
+
+test('costs are charged in R and shrink a win', () => {
+  // 0,12 birim maliyet / 2 birim risk = 0,06R
+  const cost = tradeCostR(100, 2, 0.0005, 0.0002);
+  assert.ok(Math.abs(cost - 0.06) < 1e-9, `beklenen 0,06R, gelen ${cost}`);
+  assert.equal(tradeCostR(100, 0), 0);
+  assert.equal(tradeCostR(NaN, 2), 0);
+});
+
+test('the higher interval never loops for a daily chart', () => {
+  assert.equal(higherInterval['5m'], '1h');
+  assert.equal(higherInterval['1h'], '4h');
+  assert.equal(higherInterval['1d'], '1d');
+});
+
+test('correlated symbols count as one observation', () => {
+  assert.equal(marketGroupKey('BTCUSDT'), 'majors');
+  assert.equal(marketGroupKey('XAUUSD'), 'metals');
+  assert.equal(marketGroupKey('SOLUSDT'), 'alt');
+  assert.equal(effectiveSample(600, 10), 120);
+  assert.equal(effectiveSample(600, 1), 600);
+  assert.equal(effectiveSample(0, 5), 0);
+});
+
+test('a setup that only works at one setting is flagged', () => {
+  const stable = sensitivitySpread([0.3, 0.25, 0.31]);
+  assert.equal(stable.stable, true);
+  const fragile = sensitivitySpread([0.5, -0.2, 0.1]);
+  assert.equal(fragile.stable, false);
+  assert.equal(fragile.spread, 0.7);
+  assert.equal(sensitivitySpread([0.3]), null);
 });
 
 test('the trading calendar names real days', () => {

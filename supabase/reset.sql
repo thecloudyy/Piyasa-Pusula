@@ -29,10 +29,11 @@ create table public.backtest_runs (
 
 alter table public.backtest_runs enable row level security;
 
-create policy "owners read their runs"
+-- Okuma paylaşılır: öğrenme ağırlıkları herkesin testlerinden beslenir.
+create policy "everyone reads shared runs"
   on public.backtest_runs for select
   to authenticated
-  using (auth.uid() = user_id);
+  using (true);
 
 create policy "owners write their runs"
   on public.backtest_runs for insert
@@ -74,10 +75,10 @@ create index signal_log_owner_idx
 
 alter table public.signal_log enable row level security;
 
-create policy "owners read their signals"
+create policy "everyone reads shared signals"
   on public.signal_log for select
   to authenticated
-  using (auth.uid() = user_id);
+  using (true);
 
 create policy "owners write their signals"
   on public.signal_log for insert
@@ -95,12 +96,21 @@ create policy "owners delete their signals"
   to authenticated
   using (auth.uid() = user_id);
 
--- ── 4. İzinler ─────────────────────────────────────────────────────────────
+-- ── 4. Ortak havuz görünümü ────────────────────────────────────────────────
+create or replace view public.latest_backtest_runs
+with (security_invoker = true) as
+select distinct on (symbol, interval)
+  symbol, interval, best, avg_r, trades, candles, systems, tested_at, device
+from public.backtest_runs
+order by symbol, interval, tested_at desc;
+
+-- ── 5. İzinler ─────────────────────────────────────────────────────────────
 -- Anonim oturumlar da `authenticated` rolüdür; satır sahipliğini RLS belirler.
 revoke all on public.backtest_runs from anon;
 revoke all on public.signal_log from anon;
 grant select, insert, update, delete on public.backtest_runs to authenticated;
 grant select, insert, update, delete on public.signal_log to authenticated;
+grant select on public.latest_backtest_runs to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
 commit;

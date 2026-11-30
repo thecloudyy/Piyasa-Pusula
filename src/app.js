@@ -5,13 +5,18 @@ import {
   bistHalfDays,
   bistHolidays,
   bybitInterval,
+  effectiveSample,
   equityCurve,
+  higherInterval,
   isValidBacktestRecord,
+  marketGroupKey,
   rankScanRows,
   sampleNote,
   scoreWaitingNotes,
+  sensitivitySpread,
   sessionFromLink,
   splitWalkForward,
+  tradeCostR,
   trustedLinkKind,
   weightFromStats,
 } from './shared.js';
@@ -625,6 +630,7 @@ async function loadMarket() {
   state.socketSymbol = state.symbol;
   renderInstrument(market);
   clearDisplay();
+  void refreshHigherTrend(market, requestId);
   setStatus('stale', 'Bağlanıyor');
 
   if (state.source === 'tv') {
@@ -1055,6 +1061,7 @@ function acceptLiveBar(bar) {
   state.live = true;
   state.lastTickAt = Date.now();
   evaluateOpenSignals(bar);
+  checkPriceAlerts(bar);
   candleSeries.update(bar);
   volumeSeries.update({ time: bar.time, value: bar.volume, color: bar.close >= bar.open ? 'rgba(72,200,154,.36)' : 'rgba(238,117,109,.36)' });
   const indicators = computeIndicators(state.candles);
@@ -1236,6 +1243,7 @@ function updateScore(indicators) {
   const learned = Object.keys(learnedWeights()).length;
   ui.scoreExplanation.textContent = `${analysis.label} · ${intervalLabels[state.interval]} · ${horizonLabel(state.horizon)}.${learned ? ` ${learned} kurulumun geçmiş test ağırlığı uygulandı.` : ''} Puan, kazanma olasılığı değildir.`;
   renderConfluences(analysis.factors);
+  renderTradePlan(action, confidence);
   if (action !== 'HOLD') maybeLogSignal(action, analysis, confidence);
   ui.runAi.disabled = !state.aiReady || state.source === 'yahoo';
 }
@@ -1259,6 +1267,12 @@ function analyzeTechnical(indicators) {
   const fast = indicators.ema9Values[i], slow = indicators.ema21Values[i];
   const rsi = indicators.rsi[i], histogram = indicators.histogram[i], vwap = indicators.vwap[i], volumeRatio = indicators.volumeRatio[i];
   if (Number.isFinite(fast) && Number.isFinite(slow)) push(fast >= slow ? 'EMA 9, EMA 21 üzerinde' : 'EMA 9, EMA 21 altında', fast >= slow ? 'up' : 'down', 2, 'ema');
+  // A signal that fights the larger interval is worth less, so the trend one
+  // step up is weighed in (60 / 120 bars fetched once and cached).
+  if (state.higherTrend) {
+    const label = intervalLabels[state.higherTrendInterval] || state.higherTrendInterval;
+    push(`Üst aralık (${label}) ${state.higherTrend === 'up' ? 'yukarı' : 'aşağı'} yönlü`, state.higherTrend, 1.5);
+  }
   if (Number.isFinite(vwap)) push(bar.close >= vwap ? 'Fiyat gün içi VWAP üzerinde' : 'Fiyat gün içi VWAP altında', bar.close >= vwap ? 'up' : 'down', 1, 'vwap');
   if (Number.isFinite(histogram)) push(histogram >= 0 ? 'MACD histogramı pozitif' : 'MACD histogramı negatif', histogram >= 0 ? 'up' : 'down', 1, 'macd');
   if (Number.isFinite(rsi)) {
@@ -1277,7 +1291,7 @@ function analyzeTechnical(indicators) {
     if (bar.close > recentHigh) push(`${lookback} mum tepesinin üzerinde kapanış`, 'up', 2);
     else if (bar.close < recentLow) push(`${lookback} mum dibinin altında kapanış`, 'down', 2);
   }
-  return { score, maxScore: 2 * weightOf('ema') + weightOf('vwap') + weightOf('macd') + weightOf('rsi') + 3, factors, label: 'Teknik confluence' };
+  return { score, maxScore: 2 * weightOf('ema') + weightOf('vwap') + weightOf('macd') + weightOf('rsi') + 3 + (state.higherTrend ? 1.5 : 0), factors, label: 'Teknik confluence' };
 }
 
 function analyzeIct() {
@@ -1329,7 +1343,11 @@ function analyzeIct() {
   if (zone === 'up') add('Talep bölgesi test ediliyor · arz/talep kurulumu', 'up', 1, 'sd');
   else if (zone === 'down') add('Arz bölgesi test ediliyor · arz/talep kurulumu', 'down', 1, 'sd');
   else add('Arz/talep bölgesinde taze tepki yok', 'neutral', 1, 'sd');
-  return { score, maxScore: 4 + weightOf('fvg') + weightOf('ob') + weightOf('sd'), factors, label: 'ICT · BOS, likidite, FVG, order block ve arz/talep' };
+  if (state.higherTrend) {
+    const label = intervalLabels[state.higherTrendInterval] || state.higherTrendInterval;
+    add(`Üst aralık (${label}) ${state.higherTrend === 'up' ? 'yukarı' : 'aşağı'} yönlü`, state.higherTrend, 1.5);
+  }
+  return { score, maxScore: 4 + weightOf('fvg') + weightOf('ob') + weightOf('sd') + (state.higherTrend ? 1.5 : 0), factors, label: 'ICT · BOS, likidite, FVG, order block ve arz/talep' };
 }
 
 // The backtest ranks supply/demand near the top, so the ICT card checks the
@@ -1376,9 +1394,46 @@ function findOrderBlock(bars, direction) {
    before it, then the trade is walked forward against a fixed ATR stop and a
    fixed reward multiple. Every system pays the same costs, so the ranking is
    about the setup, not about tuning. */
-const backtestSettings = { limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10 };
+const backtestSettings = {
+  limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10,
+  // Round-trip commission plus slippage; a 2R target is not 2R after costs.
+  feeRate: 0.0005, slipRate: 0.0002,
+};
+
+/* The same setup at neighbouring settings: if only one pair of numbers works,
+   the result is probably luck. */
+/* A tight stop can be smaller than the round-trip commission, which is worth
+   seeing rather than hiding: the commission is set in the test panel. */
+const feeStoreKey = 'piyasa:fee';
+
+function readFeePercent() {
+  const value = Number(localStorage.getItem(feeStoreKey));
+  return Number.isFinite(value) && value >= 0 ? value : 0.05;
+}
+
+function applyFee() {
+  backtestSettings.feeRate = readFeePercent() / 100;
+}
+
+const sensitivityVariants = [
+  { stopAtr: 1, rewardRatio: 2 },
+  { stopAtr: 1.2, rewardRatio: 1.5 },
+  { stopAtr: 1.5, rewardRatio: 2 },
+];
 
 const backtestStoreKey = 'piyasa:backtest';
+// Every account's records, pulled from the shared table; the weights are learned
+// from the whole pool so a fresh install starts with the crowd's evidence.
+const globalRunsKey = 'piyasa:global-runs';
+
+function readGlobalRuns() {
+  try {
+    const list = JSON.parse(localStorage.getItem(globalRunsKey) || '[]');
+    return Array.isArray(list) ? list.filter((row) => row && row.systems) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadBacktestStore() {
   try {
@@ -1404,7 +1459,9 @@ function loadBacktestStore() {
    record a setup keeps its nominal weight of 1. */
 function learnedWeights() {
   const totals = {};
-  for (const entry of Object.values(loadBacktestStore())) {
+  const shared = readGlobalRuns();
+  const entries = shared.length ? shared : Object.values(loadBacktestStore());
+  for (const entry of entries) {
     for (const [id, stats] of Object.entries(entry?.systems || {})) {
       if (!stats || !Number.isFinite(stats.avgR) || stats.count < backtestSettings.minTrades) continue;
       const bucket = totals[id] || (totals[id] = { sum: 0, count: 0, testSum: 0, testCount: 0 });
@@ -1575,9 +1632,8 @@ const backtestSystems = [
   },
 ];
 
-function simulateTrades(context, system) {
+function simulateTrades(context, system, settings = backtestSettings) {
   const { bars, atr } = context;
-  const settings = backtestSettings;
   const trades = [];
   for (let index = settings.warmup; index < bars.length - 2; index++) {
     if (!Number.isFinite(atr[index]) || atr[index] <= 0) continue;
@@ -1601,6 +1657,7 @@ function simulateTrades(context, system) {
       const move = direction === 'up' ? bars[exit].close - entry : entry - bars[exit].close;
       outcome = Math.max(-1, Math.min(settings.rewardRatio, move / risk));
     }
+    outcome = Math.max(-1, Math.min(settings.rewardRatio, outcome - tradeCostR(entry, risk, settings.feeRate, settings.slipRate)));
     trades.push({ direction, entry, result: outcome, openTime: bars[index].time, closeTime: bars[exit].time });
     index = exit;
   }
@@ -1626,21 +1683,53 @@ function summarizeTrades(trades) {
 
 /* The history walk works for any market and interval, so the single-symbol run
    and the watchlist scan ask for bars through the same path. */
+/* The chart, the single-symbol run, the scan and the higher-timeframe check all
+   ask for the same bars, so a short-lived cache keeps one fetch serving them. */
+const historyCache = new Map();
+const historyCacheMs = 5 * 60_000;
+
 async function fetchHistoryFor(market, interval, limit) {
   if (!market) return [];
   const source = market.sources?.[0] || state.source;
   if (source === 'yahoo') return market.symbol === state.symbol ? state.candles.slice() : [];
   const chartSymbol = market.tvSymbol ? market.chartSymbol || market.symbol : market.symbol;
   const venue = source === 'tv' ? 'bybit' : source;
+  const cacheKey = `${venue}|${chartSymbol}|${interval}|${limit}`;
+  const cached = historyCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < historyCacheMs) return cached.bars.slice();
+  let bars;
   if (invoke) {
     const rows = await invoke('fetch_history', { source: venue, symbol: escapeSymbol(chartSymbol), interval, limit });
-    return rows.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+    bars = rows.map(normalizeCandle).filter((bar) => Number.isFinite(bar.time));
+  } else {
+    bars = await fetchHistoryInBrowser(venue, chartSymbol, interval, limit);
   }
-  return fetchHistoryInBrowser(venue, chartSymbol, interval, limit);
+  if (bars.length) historyCache.set(cacheKey, { at: Date.now(), bars });
+  return bars;
 }
 
 async function fetchBacktestHistory(limit) {
   return fetchHistoryFor(selectedMarket(), state.interval, limit);
+}
+
+/* The interval one step above the chart gives the live score a trend filter. */
+async function refreshHigherTrend(market = selectedMarket(), requestId = state.requestId) {
+  const interval = higherInterval[state.interval];
+  state.higherTrend = null;
+  state.higherTrendInterval = interval || null;
+  if (!market || !interval || interval === state.interval) return;
+  if ((market.sources?.[0] || state.source) === 'yahoo') return;
+  try {
+    const bars = await fetchHistoryFor(market, interval, 400);
+    if (requestId !== state.requestId || bars.length < 60) return;
+    const closes = bars.map((bar) => bar.close);
+    const fast = emaArray(closes, 21).at(-1);
+    const slow = emaArray(closes, 50).at(-1);
+    if (!Number.isFinite(fast) || !Number.isFinite(slow)) return;
+    state.higherTrend = fast >= slow ? 'up' : 'down';
+  } catch {
+    state.higherTrend = null;
+  }
 }
 
 async function fetchHistoryInBrowser(venue, chartSymbol, interval, limit) {
@@ -1682,31 +1771,33 @@ async function fetchHistoryInBrowser(venue, chartSymbol, interval, limit) {
 }
 
 /* Every setup runs over the whole history and then over the two split halves:
-   the older part it learns from and the newer part it is judged on. */
-function backtestSystemsOn(bars) {
-  if (!bars || !bars.length) return null;
-  const context = backtestContext(bars);
-  return Object.fromEntries(backtestSystems.map((system) => [system.id, simulateTrades(context, system)]));
-}
-
+   the older part it learns from and the newer part it is judged on. A third
+   pass repeats it at neighbouring stop/target pairs to see whether the edge
+   survives a small change. */
 function buildResults(bars) {
   const { train, test: holdout } = splitWalkForward(bars);
-  const all = backtestSystemsOn(bars);
-  const learn = backtestSystemsOn(train);
-  const judge = backtestSystemsOn(holdout);
+  const context = backtestContext(bars);
+  const learnContext = train.length ? backtestContext(train) : null;
+  const judgeContext = holdout.length ? backtestContext(holdout) : null;
   return backtestSystems
     .map((system) => {
-      const trades = all[system.id] || [];
+      const trades = simulateTrades(context, system);
       const stats = summarizeTrades(trades);
       const curve = equityCurve(trades);
-      const holdoutStats = judge ? summarizeTrades(judge[system.id] || []) : null;
-      const trainStats = learn ? summarizeTrades(learn[system.id] || []) : null;
+      const holdoutStats = judgeContext ? summarizeTrades(simulateTrades(judgeContext, system)) : null;
+      const trainStats = learnContext ? summarizeTrades(simulateTrades(learnContext, system)) : null;
+      const sensitivity = sensitivitySpread(
+        sensitivityVariants.map((variant) => summarizeTrades(
+          simulateTrades(context, system, { ...backtestSettings, ...variant }),
+        ).avgR),
+      );
       return {
         ...system,
         stats,
         curve,
         trainStats,
         holdoutStats,
+        sensitivity,
         score: stats.avgR * Math.min(1, stats.count / 30),
       };
     })
@@ -1715,6 +1806,7 @@ function buildResults(bars) {
 
 async function runBacktest() {
   if (state.backtestBusy) return;
+  applyFee();
   const button = document.querySelector('#run-backtest');
   const summary = document.querySelector('#backtest-summary');
   const table = document.querySelector('#backtest-table');
@@ -1744,6 +1836,7 @@ async function runBacktest() {
    run is remembered, so one scan feeds the learned weights for every setup. */
 async function scanWatchlist() {
   if (state.backtestBusy) return;
+  applyFee();
   const button = document.querySelector('#scan-watchlist');
   const summary = document.querySelector('#backtest-summary');
   const table = document.querySelector('#backtest-table');
@@ -1787,6 +1880,7 @@ async function scanWatchlist() {
       ...bucket,
       avgR: bucket.count ? bucket.rSum / bucket.count : 0,
       winRate: bucket.count ? (bucket.winSum / bucket.count) * 100 : 0,
+      effective: effectiveSample(bucket.count, bucket.symbols),
       totalR: bucket.rSum,
     })));
     renderScan(rows, done, targets.length);
@@ -1804,7 +1898,21 @@ function renderBacktest(results, bars) {
   const table = document.querySelector('#backtest-table');
   const days = Math.max(1, Math.round((bars.at(-1).time - bars[0].time) / 86400));
   const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0) || results[0];
-  summary.textContent = `${state.symbol.replace('.IS', '')} · ${intervalLabels[state.interval]} · ${bars.length} mum · ${days} gün`;
+  const latestAtr = atrSeries(bars, backtestSettings.atrPeriod).at(-1);
+  const costR = Number.isFinite(latestAtr) && latestAtr > 0
+    ? tradeCostR(bars.at(-1).close, latestAtr * backtestSettings.stopAtr, backtestSettings.feeRate, backtestSettings.slipRate)
+    : 0;
+  summary.textContent = `${state.symbol.replace('.IS', '')} · ${intervalLabels[state.interval]} · ${bars.length} mum · ${days} gün · işlem maliyeti ${fmt(costR, 2)}R`;
+  state.lastBacktestRows = results.map((result) => ({
+    name: result.name,
+    count: result.stats.count,
+    winRate: result.stats.winRate,
+    avgR: result.stats.avgR,
+    totalR: result.stats.totalR,
+    maxDrawdown: result.curve.maxDrawdown,
+    testAvgR: result.holdoutStats?.avgR,
+    testCount: result.holdoutStats?.count,
+  }));
   table.replaceChildren();
   for (const result of results) {
     const row = document.createElement('tr');
@@ -1855,8 +1963,9 @@ function renderBacktest(results, bars) {
   const warnings = [];
   if (best.stats.count && best.stats.count < 30) warnings.push('örneklem az');
   if (best.holdoutStats?.count && best.holdoutStats.avgR <= 0) warnings.push('yeni veride tutmadı');
+  if (best.sensitivity && !best.sensitivity.stable) warnings.push('komşu stop/hedef ayarlarında kırılgan');
   document.querySelector('#backtest-best').textContent = best.stats.count
-    ? `En etkili: ${best.name} · ${best.stats.count} işlemde %${fmt(best.stats.winRate, 0)} isabet, işlem başına ${best.stats.avgR >= 0 ? '+' : ''}${fmt(best.stats.avgR, 2)}R, toplam ${best.stats.totalR >= 0 ? '+' : ''}${fmt(best.stats.totalR, 1)}R, en derin düşüş −${fmt(best.curve.maxDrawdown, 1)}R${warnings.length ? ` · ${warnings.join(', ')}` : ''}.`
+    ? `En etkili: ${best.name} · ${best.stats.count} işlemde %${fmt(best.stats.winRate, 0)} isabet, işlem başına ${best.stats.avgR >= 0 ? '+' : ''}${fmt(best.stats.avgR, 2)}R (komisyon ve kayma düşük), toplam ${best.stats.totalR >= 0 ? '+' : ''}${fmt(best.stats.totalR, 1)}R, en derin düşüş −${fmt(best.curve.maxDrawdown, 1)}R${best.sensitivity ? `, komşu ayarlarda ${best.sensitivity.min >= 0 ? '+' : ''}${fmt(best.sensitivity.min, 2)}R ile ${best.sensitivity.max >= 0 ? '+' : ''}${fmt(best.sensitivity.max, 2)}R arası` : ''}${warnings.length ? ` · ${warnings.join(', ')}` : ''}.`
     : 'Bu aralıkta hiçbir sistem sinyal üretmedi.';
   renderCurve(best.curve.points);
 }
@@ -1900,7 +2009,7 @@ function renderScan(rows, scanned, total) {
     const title = document.createElement('strong');
     title.textContent = row.name;
     const detail = document.createElement('small');
-    detail.textContent = `${row.symbols} sembolde toplam`;
+    detail.textContent = `${row.symbols} sembol · etkin örnek ${row.effective ?? row.count}`;
     name.append(title, detail);
     const trades = document.createElement('td');
     trades.textContent = String(row.count);
@@ -1916,6 +2025,10 @@ function renderScan(rows, scanned, total) {
     tr.append(name, trades, win, average, totalCell, drawdown);
     table.append(tr);
   }
+  state.lastBacktestRows = rows.map((row) => ({
+    name: row.name, count: row.count, winRate: row.winRate, avgR: row.avgR,
+    totalR: row.totalR, maxDrawdown: 0, testAvgR: undefined, testCount: 0,
+  }));
   const best = rows[0];
   document.querySelector('#backtest-best').textContent = best
     ? `Listede en iyi: ${best.name} · ${best.count} işlemde %${fmt(best.winRate, 0)} isabet, işlem başına ${best.avgR >= 0 ? '+' : ''}${fmt(best.avgR, 2)}R.`
@@ -2349,8 +2462,27 @@ function installDiagnostics() {
 async function pullRemoteBacktest() {
   setSupabaseState('Sonuçlar güncelleniyor…');
   try {
-    const response = await supabaseRequest(`${supabaseTable}?select=symbol,interval,best,avg_r,trades,candles,systems,tested_at`);
+    const response = await supabaseRequest(`${supabaseTable}?select=symbol,interval,best,avg_r,trades,candles,systems,tested_at,device`);
     const rows = await response.json();
+    const list = Array.isArray(rows) ? rows : [];
+    // Everyone's rows feed the learned weights; the per-symbol copy below stays
+    // local and keeps the newest run for the panel.
+    try {
+      const shared = list
+        .filter((row) => row && row.systems && row.symbol && row.interval)
+        .map((row) => ({
+          symbol: row.symbol,
+          interval: row.interval,
+          systems: row.systems,
+          at: row.tested_at ? Date.parse(row.tested_at) : 0,
+          device: row.device || null,
+        }))
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 500);
+      localStorage.setItem(globalRunsKey, JSON.stringify(shared));
+    } catch {
+      /* the shared copy is an optimisation */
+    }
     const store = loadBacktestStore();
     let merged = 0;
     for (const row of Array.isArray(rows) ? rows : []) {
@@ -2520,6 +2652,9 @@ async function sendSignal(bar, action, analysis, confidence) {
         risk,
         bars: 0,
         at: bar.time,
+        // What the history fetch needs when the signal is scored later.
+        chartSymbol: state.socketSymbol || selectedMarket()?.chartSymbol || state.symbol,
+        source: state.source === 'tv' ? 'bybit' : state.source,
       });
       writeOpenSignals(open);
     }
@@ -2617,6 +2752,314 @@ async function notifySignal(action, analysis, confidence) {
   } catch (error) {
     recordDiagnostic('uyarı', `Bildirim gönderilemedi: ${describeReason(error)}`);
   }
+}
+
+/* ── İşlem planı ─────────────────────────────────────────
+   The signal says which way; the plan says where the stop and target sit and
+   how many units a fixed risk buys. */
+const planStoreKey = 'piyasa:plan';
+
+function readPlanSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(planStoreKey) || '{}');
+    return {
+      account: Number(saved.account) > 0 ? Number(saved.account) : 10000,
+      risk: Number(saved.risk) > 0 ? Number(saved.risk) : 1,
+    };
+  } catch {
+    return { account: 10000, risk: 1 };
+  }
+}
+
+function writePlanSettings(next) {
+  localStorage.setItem(planStoreKey, JSON.stringify({ ...readPlanSettings(), ...next }));
+}
+
+function planRow(label, value, tone = '') {
+  const row = document.createElement('div');
+  row.className = 'trade-plan-row';
+  const name = document.createElement('span');
+  name.textContent = label;
+  const amount = document.createElement('strong');
+  amount.textContent = value;
+  if (tone) amount.className = tone;
+  row.append(name, amount);
+  return row;
+}
+
+function renderTradePlan(action, confidence) {
+  const host = document.querySelector('#trade-plan');
+  if (!host) return;
+  const bar = state.currentBar;
+  const atr = state.candles.length ? atrSeries(state.candles, backtestSettings.atrPeriod).at(-1) : null;
+  if (action === 'HOLD' || !state.live || !bar || !Number.isFinite(atr) || atr <= 0) {
+    host.hidden = true;
+    return;
+  }
+  const settings = readPlanSettings();
+  const risk = atr * backtestSettings.stopAtr;
+  const entry = bar.close;
+  const stop = action === 'BUY' ? entry - risk : entry + risk;
+  const target = action === 'BUY' ? entry + risk * backtestSettings.rewardRatio : entry - risk * backtestSettings.rewardRatio;
+  const units = risk > 0 ? (settings.account * (settings.risk / 100)) / risk : 0;
+  const digits = entry >= 1000 ? 2 : entry >= 1 ? 3 : 6;
+
+  host.hidden = false;
+  host.replaceChildren();
+  const heading = document.createElement('div');
+  heading.className = 'trade-plan-head';
+  heading.textContent = `İşlem planı · puan ${Math.round(Number(confidence) || 0)}`;
+  host.append(
+    heading,
+    planRow('Yön', action === 'BUY' ? 'AL' : 'SAT', action === 'BUY' ? 'up' : 'down'),
+    planRow('Giriş', fmt(entry, digits)),
+    planRow('Stop', fmt(stop, digits), 'down'),
+    planRow('Hedef', fmt(target, digits), 'up'),
+  );
+  const size = document.createElement('div');
+  size.className = 'trade-plan-size';
+  const riskMoney = settings.account * (settings.risk / 100);
+  size.textContent = `Risk %${fmt(settings.risk, 1)} = ${fmt(riskMoney, 0)} birim · ${fmt(units, units >= 1 ? 2 : 4)} adet`;
+  host.append(size);
+
+  const controls = document.createElement('div');
+  controls.className = 'trade-plan-controls';
+  for (const [key, label, value, step] of [['account', 'Hesap', settings.account, 100], ['risk', 'Risk %', settings.risk, 0.1]]) {
+    const wrapper = document.createElement('label');
+    wrapper.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = String(step);
+    input.min = '0';
+    input.value = String(value);
+    input.addEventListener('change', () => {
+      writePlanSettings({ [key]: Number(input.value) });
+      renderTradePlan(action, confidence);
+    });
+    wrapper.append(input);
+    controls.append(wrapper);
+  }
+  host.append(controls);
+}
+
+/* ── Fiyat uyarıları ────────────────────────────────────── */
+const alertStoreKey = 'piyasa:alerts';
+
+function readAlerts() {
+  try {
+    const list = JSON.parse(localStorage.getItem(alertStoreKey) || '[]');
+    return Array.isArray(list) ? list.filter((item) => item && Number.isFinite(item.price)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAlerts(list) {
+  localStorage.setItem(alertStoreKey, JSON.stringify(list.slice(-50)));
+}
+
+function renderAlerts() {
+  const host = document.querySelector('#alert-list');
+  if (!host) return;
+  const alerts = readAlerts();
+  host.replaceChildren();
+  if (!alerts.length) {
+    const empty = document.createElement('li');
+    empty.className = 'settings-hint';
+    empty.textContent = 'Henüz uyarı yok.';
+    host.append(empty);
+    return;
+  }
+  for (const alert of alerts) {
+    const item = document.createElement('li');
+    item.textContent = `${alert.symbol} · ${alert.direction === 'up' ? 'üstüne' : 'altına'} ${fmt(alert.price, alert.price >= 1000 ? 2 : 4)}`;
+    host.append(item);
+  }
+}
+
+function addPriceAlert() {
+  const input = document.querySelector('#alert-price');
+  const price = Number(input?.value);
+  const bar = state.currentBar;
+  if (!Number.isFinite(price) || price <= 0 || !bar) {
+    recordDiagnostic('uyarı', 'Fiyat uyarısı için geçerli bir fiyat ve canlı fiyat gerekir.');
+    return;
+  }
+  const alerts = readAlerts();
+  alerts.push({
+    symbol: state.symbol,
+    price,
+    direction: price >= bar.close ? 'up' : 'down',
+    at: Date.now(),
+  });
+  writeAlerts(alerts);
+  if (input) input.value = '';
+  renderAlerts();
+}
+
+function clearAlerts() {
+  writeAlerts([]);
+  renderAlerts();
+}
+
+function checkPriceAlerts(bar) {
+  const alerts = readAlerts();
+  if (!alerts.length) return;
+  const remaining = [];
+  let changed = false;
+  for (const alert of alerts) {
+    if (alert.symbol !== state.symbol) {
+      remaining.push(alert);
+      continue;
+    }
+    const hit = alert.direction === 'up' ? bar.high >= alert.price : bar.low <= alert.price;
+    if (!hit) {
+      remaining.push(alert);
+      continue;
+    }
+    changed = true;
+    void notifyAlert(alert);
+  }
+  if (changed) {
+    writeAlerts(remaining);
+    renderAlerts();
+  }
+}
+
+async function notifyAlert(alert) {
+  if (!invoke) return;
+  try {
+    const { isPermissionGranted, requestPermission, sendNotification } = await import('@tauri-apps/plugin-notification');
+    let granted = await isPermissionGranted();
+    if (!granted) granted = (await requestPermission()) === 'granted';
+    if (!granted) return;
+    sendNotification({
+      title: `${alert.symbol} fiyat uyarısı`,
+      body: `${alert.direction === 'up' ? 'Üstüne' : 'Altına'} geldi: ${fmt(alert.price, alert.price >= 1000 ? 2 : 4)}`,
+    });
+  } catch (error) {
+    recordDiagnostic('uyarı', `Uyarı gönderilemedi: ${describeReason(error)}`);
+  }
+}
+
+/* ── Yöntem ve yerel temizlik ──────────────────────────── */
+function renderMethod() {
+  const host = document.querySelector('#method-weights');
+  const note = document.querySelector('#method-shared');
+  if (!host) return;
+  const names = Object.fromEntries(backtestSystems.map((system) => [system.id, system.name]));
+  const weights = Object.entries(learnedWeights()).sort((a, b) => b[1] - a[1]);
+  host.replaceChildren();
+  if (!weights.length) {
+    const empty = document.createElement('li');
+    empty.textContent = 'Henüz öğrenilmiş ağırlık yok; tüm kurulumlar 1,00 ile sayılıyor.';
+    host.append(empty);
+  }
+  for (const [id, weight] of weights) {
+    const item = document.createElement('li');
+    item.textContent = `${names[id] || id} · ${fmt(weight, 2)}`;
+    host.append(item);
+  }
+  if (note) {
+    const shared = readGlobalRuns();
+    const devices = new Set(shared.map((row) => row.device).filter(Boolean));
+    note.textContent = shared.length
+      ? `${shared.length} paylaşılan test kaydı · ${devices.size || 1} cihaz kullanılıyor.`
+      : 'Ortak havuz boş; şimdilik yalnız bu bilgisayarın kayıtları kullanılıyor.';
+  }
+}
+
+function clearLocalData() {
+  if (!window.confirm('Bu bilgisayardaki test profilleri, açık sinyaller, uyarılar ve tanılama kayıtları silinsin mi?')) return;
+  ['piyasa:backtest', 'piyasa:signals-open', 'piyasa:alerts', 'piyasa:diagnostics', 'piyasa:global-runs', 'piyasa:plan']
+    .forEach((key) => localStorage.removeItem(key));
+  window.location.reload();
+}
+
+/* ── CSV ────────────────────────────────── */
+function downloadCsv(name, rows) {
+  const text = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportBacktestCsv() {
+  const rows = state.lastBacktestRows || [];
+  if (!rows.length) return;
+  downloadCsv(`piyasa-test-${state.symbol}-${state.interval}.csv`, [
+    ['Kurulum', 'İşlem', 'İsabet %', 'Ortalama R', 'Toplam R', 'En derin düşüş R', 'Yeni veri R', 'Yeni veri işlem'],
+    ...rows.map((row) => [
+      row.name, row.count, fmt(row.winRate, 1), fmt(row.avgR, 2),
+      fmt(row.totalR, 1), fmt(row.maxDrawdown, 1),
+      Number.isFinite(row.testAvgR) ? fmt(row.testAvgR, 2) : '', row.testCount || '',
+    ]),
+  ]);
+}
+
+async function exportSignalCsv() {
+  try {
+    const response = await supabaseRequest(`${signalTable}?select=symbol,interval,direction,score,price,risk,opened_at,bars_seen,outcome,outcome_r&order=opened_at.desc&limit=1000`);
+    const rows = await response.json();
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) return;
+    downloadCsv('piyasa-sinyaller.csv', [
+      ['Sembol', 'Aralık', 'Yön', 'Puan', 'Fiyat', 'Risk', 'Zaman', 'Mum', 'Sonuç', 'R'],
+      ...list.map((row) => [row.symbol, row.interval, row.direction, row.score, row.price, row.risk, row.opened_at, row.bars_seen, row.outcome || '', row.outcome_r ?? '']),
+    ]);
+  } catch (error) {
+    recordDiagnostic('hata', `Sinyaller indirilemedi: ${describeReason(error)}`);
+  }
+}
+
+/* ── Küçük pencere ─────────────────────────── */
+function openMiniWindow() {
+  if (!invoke) return;
+  void invoke('open_mini').catch((error) => recordDiagnostic('uyarı', describeReason(error)));
+}
+
+/* ── Sinyal sonucunu geriye dönük tamamlama ── */
+const intervalMs = { '1m': 60e3, '3m': 180e3, '5m': 300e3, '15m': 900e3, '30m': 1800e3, '1h': 3600e3, '4h': 14400e3, '1d': 86400e3 };
+
+async function backfillOpenSignals() {
+  const open = readOpenSignals();
+  if (!open.length || !supabaseConfig()) return;
+  const remaining = [];
+  for (const item of open) {
+    const due = Date.now() / 1000 >= item.at + signalHorizonBars * (intervalMs[item.interval] || 0);
+    if (!due || !item.chartSymbol) {
+      remaining.push(item);
+      continue;
+    }
+    try {
+      let bars;
+      if (invoke && item.source && item.source !== 'yahoo') {
+        const rows = await invoke('fetch_history', { source: item.source, symbol: escapeSymbol(item.chartSymbol), interval: item.interval, limit: 500 });
+        bars = rows.map(normalizeCandle);
+      } else if (!invoke && item.source && item.source !== 'yahoo') {
+        bars = await fetchHistoryInBrowser(item.source, item.chartSymbol, item.interval, 500);
+      } else {
+        remaining.push(item);
+        continue;
+      }
+      const after = bars.filter((bar) => Number.isFinite(bar.time) && bar.time > item.at);
+      if (after.length < signalHorizonBars) {
+        remaining.push(item);
+        continue;
+      }
+      const exit = after[signalHorizonBars - 1].close;
+      const move = item.direction === 'BUY' ? exit - item.price : item.price - exit;
+      await finishSignal(item.id, signalHorizonBars, item.risk > 0 ? move / item.risk : 0);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  writeOpenSignals(remaining);
+  void renderSignalAccuracy();
 }
 
 /* A learned record can be wrong for good (a symbol changed character, a run
@@ -2883,6 +3326,8 @@ function openSettings() {
   ui.apiKey.value = '';
   void refreshRemoteBacktest();
   void renderSignalAccuracy();
+  renderMethod();
+  renderAlerts();
   void refreshAiStatus();
   populateSettingsModels(state.aiModels.length ? state.aiModels : FALLBACK_AI_MODELS);
   document.querySelector('#default-method').value = state.method;
@@ -3029,9 +3474,24 @@ function registerEvents() {
   });
   document.querySelector('#run-backtest')?.addEventListener('click', () => void runBacktest());
   document.querySelector('#scan-watchlist')?.addEventListener('click', () => void scanWatchlist());
+  const feeInput = document.querySelector('#backtest-fee');
+  if (feeInput) {
+    feeInput.value = String(readFeePercent());
+    feeInput.addEventListener('change', () => {
+      const value = Math.max(0, Number(feeInput.value) || 0);
+      localStorage.setItem(feeStoreKey, String(value));
+      applyFee();
+    });
+  }
   document.querySelector('#reset-backtest')?.addEventListener('click', () => void resetBacktestRecord());
   document.querySelector('#copy-diagnostics')?.addEventListener('click', copyDiagnostics);
   document.querySelector('#clear-diagnostics')?.addEventListener('click', clearDiagnostics);
+  document.querySelector('#add-alert')?.addEventListener('click', addPriceAlert);
+  document.querySelector('#clear-alerts')?.addEventListener('click', clearAlerts);
+  document.querySelector('#open-mini')?.addEventListener('click', openMiniWindow);
+  document.querySelector('#clear-local-data')?.addEventListener('click', clearLocalData);
+  document.querySelector('#export-backtest')?.addEventListener('click', exportBacktestCsv);
+  document.querySelector('#export-signals')?.addEventListener('click', () => void exportSignalCsv());
   window.addEventListener('keydown', (event) => {
     if (event.key === 'F12' && invoke) void invoke('open_devtools').catch(() => {});
   });
@@ -3298,7 +3758,14 @@ function populateModels(models = FALLBACK_AI_MODELS, defaultModel) {
 
 async function init() {
   installDiagnostics();
+  // The mini window loads the same app with a flag and hides everything but
+  // the price and the score.
+  if (new URLSearchParams(window.location.search).get('mini') === '1') {
+    document.documentElement.classList.add('mini-mode');
+  }
   applyTheme(state.theme);
+  applyFee();
+  void backfillOpenSignals();
   applyCandleColors('default');
   populateModels(FALLBACK_AI_MODELS);
   registerEvents();

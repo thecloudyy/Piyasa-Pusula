@@ -1182,6 +1182,27 @@ fn write_diagnostic(app: tauri::AppHandle, line: String) -> Result<(), String> {
         .map_err(|_| "günlük dosyasına yazılamadı".to_string())
 }
 
+/// A small always-on-top window showing only the price and the score, for
+/// keeping an eye on a symbol while working elsewhere.
+#[tauri::command]
+fn open_mini(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::WebviewUrl;
+    if let Some(window) = app.get_webview_window("mini") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("index.html?mini=1".into()))
+        .title("Piyasa Pusula · mini")
+        .inner_size(360.0, 300.0)
+        .min_inner_size(300.0, 220.0)
+        .resizable(true)
+        .always_on_top(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Developer tools stay available while the app is built from source, which is
 /// what F12 opens; a release build does nothing.
 #[tauri::command]
@@ -1255,6 +1276,7 @@ pub fn run() {
             take_auth_link,
             write_diagnostic,
             open_devtools,
+            open_mini,
             fetch_market_data,
             fetch_intraday_candles,
             fetch_history,

@@ -56,9 +56,19 @@ Kayıtlar uygulama açılışında, Ayarlar veya geri test paneli açıldığın
 
 **Öğrenme ve ölçüm.** Test, geçmişin son %30'unu öğrenmeden ayırır: kurulum ağırlığı eski %70'te öğrenilir, yeni %30'da tutmadıysa ağırlık 1'e çekilir. Panel her kurulum için ortalama R, isabet, kâr faktörü, en derin düşüş ve kümülatif R eğrisini gösterir; 30 işlemin altındaki satırlar "örneklem az" etiketiyle soluk çizilir. **İzleme listesini tara** aynı testi listedeki 12 kripto/emtia sembolü için sırayla çalıştırır ve kurulumları toplam işlem üzerinden sıralar.
 
-**Sinyal günlüğü.** Her yeni AL/SAT sinyali `public.signal_log` tablosuna yazılır (sembol, aralık, puan, fiyat, ATR riski, uyumlu kurulumlar). Sinyal 12 mum sonra o sembolde ölçülür: lehte `win`, aleyhte `loss`, nötr `flat` ve R cinsinden sonucu yazılır. Ayarlar → Test sonuçları bölümünde toplam isabet ve sinyal başına ortalama R görünür; ağırlıkların gerçek sonuçla karşılaştırılması buradan yapılır.
+**Ortak havuz.** Tabloların okunması tüm oturumlara açıktır ([supabase/global.sql](supabase/global.sql)): uygulama kendi kayıtlarının yanında diğer kullanıcıların geri test sonuçlarını da görür ve ağırlıkları bu ortak havuzdan öğrenir. Yazma, güncelleme ve silme yalnız satırın sahibinde kalır, yani kimse başkasının kaydını değiştiremez. Satırlarda kişisel veri yoktur: sembol, aralık, sonuç, puan, fiyat ve rastgele cihaz kimliği. Ortak havuzdaki satır sayısı ve cihaz sayısı Ayarlar → Yöntem bölümünde görünür.
 
-**Bildirim.** Yeni bir sinyal geldiğinde Windows bildirimi çıkar (aynı sembol/aralık/yön için en fazla 10 dakikada bir). Bildirim izni ilk sinyalde istenir.
+**Sinyal günlüğü.** Her yeni AL/SAT sinyali `public.signal_log` tablosuna yazılır (sembol, aralık, puan, fiyat, ATR riski, uyumlu kurulumlar). Sinyal 12 mum sonra o sembolde ölçülür: lehte `win`, aleyhte `loss`, nötr `flat` ve R cinsinden sonucu yazılır. Ayarlar → Test sonuçları bölümünde toplam isabet ve sinyal başına ortalama R görünür; ağırlıkların gerçek sonuçla karşılaştırılması buradan yapılır. Uygulama kapalıyken olgunlaşan sinyaller açılışta geçmiş mumlardan geriye dönük puanlanır, böylece ölçüm yalnız ekran başında beklenen sinyallere kalmaz; "Sinyalleri CSV indir" ile tüm günlük indirilebilir.
+
+**Maliyet ve duyarlılık.** Geri test her işleme iki yönlü komisyon (%0,05) ve kayma (%0,02) düşer; sonuçlar komşu stop/hedef ayarlarında (1,0/2R, 1,2/1,5R, 1,5/2R) tekrarlanır ve yalnız bir ayarda iyi görünen kurulum "kırılgan" diye işaretlenir. Tarama sonuçlarında ayrıca **etkin örnek** gösterilir: birlikte hareket eden semboller (BTC/ETH gibi majörler, altcoinler, metaller) tek gözlem sayılır.
+
+**Üst aralık filtresi.** Canlı puan, bir üst zaman aralığının (ör. 5 dk grafikte 1 saat) EMA 21/50 yönünü de tartar; ters yöndeki sinyalin puanı düşer. Veri 5 dakikalık önbellekten okunur.
+
+**İşlem planı.** AL/SAT sinyalinde giriş, ATR stopu, 2R hedefi ve girdiğin hesap büyüklüğü/risk yüzdesine göre adet hesabı puan kartının altında görünür.
+
+**Bildirim.** Yeni bir sinyal geldiğinde ve eklediğin fiyat seviyesine gelindiğinde Windows bildirimi çıkar (aynı sembol/aralık/yön için en fazla 10 dakikada bir). Bildirim izni ilk seferde istenir. Fiyat uyarıları Ayarlar → Piyasa bölümünden eklenir.
+
+**Küçük pencere.** Ayarlar → Pencere bölümünden yalnız fiyat, puan ve işlem planını gösteren, üstte kalan küçük bir pencere açılabilir.
 
 **Tanılama.** Son 200 hata/uyarı pencerede tutulur, Ayarlar → Tanılama bölümünde listelenir ve `tanilama.log` dosyasına eklenir (Windows'ta `%LOCALAPPDATA%\com.piyasapusula.desktop\logs`). Geliştirme derlemesinde F12 geliştirici araçlarını açar.
 

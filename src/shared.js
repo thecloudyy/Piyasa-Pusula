@@ -158,6 +158,48 @@ export const bistHalfDays = {
   '2026-10-28': 'Cumhuriyet Bayramı arifesi',
 };
 
+/* Every fill pays the exchange and the book: two commission legs plus a slip
+   allowance, all expressed in R so it can be subtracted from a trade result. */
+export function tradeCostR(entry, risk, feeRate = 0.0005, slipRate = 0.0002) {
+  if (!Number.isFinite(entry) || !Number.isFinite(risk) || risk <= 0) return 0;
+  return (entry * (feeRate * 2 + slipRate)) / risk;
+}
+
+/* The interval above the one on screen, used to keep a signal from fighting the
+   bigger picture. 1d has no higher sibling and stays on itself. */
+export const higherInterval = {
+  '1m': '15m', '3m': '30m', '5m': '1h', '15m': '1h',
+  '30m': '4h', '1h': '4h', '4h': '1d', '1d': '1d',
+};
+
+/* Symbols that move together are not separate evidence: BTC, ETH and the
+   majors count as one observation, metals as another, the rest as their own. */
+export function marketGroupKey(symbol) {
+  const text = String(symbol || '').toUpperCase();
+  if (['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'BTCUSD', 'ETHUSD'].includes(text)) return 'majors';
+  if (/^X(AU|AG|PT|PD)/.test(text)) return 'metals';
+  if (text.endsWith('.IS')) return 'bist';
+  if (/^\^/.test(text)) return 'indices';
+  return 'alt';
+}
+
+/* A scan of ten correlated symbols should not read as ten times the evidence. */
+export function effectiveSample(count, symbols, independentPerGroup = 2) {
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  if (!Number.isFinite(symbols) || symbols <= 0) return count;
+  return Math.round(count * Math.min(1, independentPerGroup / symbols));
+}
+
+/* A setup that only works at one stop/target pair is luck; the spread of its
+   average R across neighbouring settings says how much to trust it. */
+export function sensitivitySpread(values) {
+  const list = (values || []).filter((value) => Number.isFinite(value));
+  if (list.length < 2) return null;
+  const min = Math.min(...list);
+  const max = Math.max(...list);
+  return { min, max, spread: max - min, stable: min > 0 };
+}
+
 /* A tapped-out watchlist scan is ranked by the same risk-adjusted rule the
    single-symbol table uses, so two symbols cannot be compared by raw totals. */
 export function rankScanRows(rows) {

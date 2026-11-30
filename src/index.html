@@ -108,6 +108,7 @@
               <div class="score-meter"><span id="score-meter-fill"></span></div>
               <p class="score-explanation" id="score-explanation">Puan, bağlı canlı akıştan gelen son mumla güncellenir.</p>
               <div class="confluence-list" id="confluence-list"><div class="confluence-empty">Analiz için canlı mum bekleniyor.</div></div>
+              <div class="trade-plan" id="trade-plan" hidden></div>
               <div class="card-divider"></div>
               <label class="horizon-control"><span>Vade</span><select id="horizon-select"><option value="scalp">Scalp · 1–5 dk</option><option value="short">Kısa vadeli · 5–30 dk</option><option value="intraday" selected>Gün içi · 30–120 dk</option><option value="long">Uzun vadeli · 2–8 sa</option><option value="swing">Swing · 1–5 gün</option></select></label>
               <div class="score-disclaimer">Sinyaller otomatik emir göndermez. Kaldıraçlı ürünlerde risk yüksektir.</div>
@@ -132,10 +133,11 @@
         <button class="dialog-close" value="close" aria-label="Kapat"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
       </form>
       <div class="dialog-content">
-        <p>Seçili sembolün son 5.000 mumunu sırayla oynatır. Her kurulum aynı ATR stopu ve 2R hedefiyle ölçülür; aynı mumda iki seviye de görülürse zarar sayılır ve pozisyonlar üst üste binmez.</p>
+        <p>Seçili sembolün son 5.000 mumunu sırayla oynatır. Her kurulum aynı ATR stopu ve 2R hedefiyle ölçülür; komisyon (iki yön) ve kayma düşülür, aynı mumda iki seviye de görülürse zarar sayılır ve pozisyonlar üst üste binmez.</p>
         <div class="backtest-controls">
           <button class="primary-button" id="run-backtest" type="button">Geçmişi test et</button>
           <button class="secondary-button" id="scan-watchlist" type="button">İzleme listesini tara</button>
+          <label class="backtest-fee"><span>Komisyon %</span><input id="backtest-fee" type="number" step="0.01" min="0" value="0.05"/></label>
           <span class="backtest-summary" id="backtest-summary">Henüz çalıştırılmadı.</span>
         </div>
         <table class="backtest-table">
@@ -145,7 +147,7 @@
         <p class="backtest-best" id="backtest-best"></p>
         <div class="backtest-curve" id="backtest-curve"></div>
         <p class="backtest-memory" id="backtest-memory"></p>
-        <div class="dialog-actions"><button class="secondary-button" id="reset-backtest" type="button">Bu sembolün kaydını sil</button></div>
+        <div class="dialog-actions"><button class="secondary-button" id="export-backtest" type="button">Tabloyu CSV indir</button><button class="secondary-button" id="reset-backtest" type="button">Bu sembolün kaydını sil</button></div>
         <p class="settings-hint">Geçmiş performans gelecek getiriyi garanti etmez; sinyal emir göndermez. Ölçülen ortalama R, işlem puanında kurulum ağırlığına dönüşür. 10 işlemin altındaki kurulumlar soluk gösterilir.</p>
       </div>
     </dialog>
@@ -191,6 +193,16 @@
             <p class="settings-hint">BIST ve endeksler her zaman Yahoo Finance’ten gecikmeli okunur; o kaynaklarda canlı sinyal ve AI analizi kapalıdır.</p>
           </div>
           <div class="settings-section">
+            <h3>Fiyat uyarısı</h3>
+            <p class="settings-desc">Seçili sembol bu fiyata gelince bildirim gelir. Uyarılar bu bilgisayarda saklanır.</p>
+            <div class="form-row">
+              <label class="key-label" for="alert-price">Fiyat</label>
+              <input id="alert-price" type="number" step="any" placeholder="ör. 2500" autocomplete="off"/>
+            </div>
+            <div class="dialog-actions"><button class="secondary-button" id="add-alert" type="button">Ekle</button><button class="secondary-button" id="clear-alerts" type="button">Uyarıları temizle</button></div>
+            <ul class="diagnostic-list" id="alert-list"></ul>
+          </div>
+          <div class="settings-section">
             <h3>Yenileme Ayarları</h3>
             <label class="select-wrap"><span>Yahoo veri yenileme aralığı</span><select id="yahoo-refresh" aria-label="Yahoo yenileme aralığı"><option value="30000">30 saniye</option><option value="60000" selected>60 saniye</option><option value="120000">2 dakika</option><option value="300000">5 dakika</option></select></label>
             <label class="select-wrap"><span>Canlı akış zaman aşımı</span><select id="live-timeout" aria-label="Canlı akış zaman aşımı"><option value="30000">30 saniye</option><option value="60000" selected>60 saniye</option><option value="120000">2 dakika</option></select></label>
@@ -233,7 +245,7 @@
             <h3>Test sonuçları</h3>
             <p class="settings-desc">Yaptığın geri testlerin özeti burada saklanır. Giriş yaparsan diğer bilgisayarlarda da aynı sonuçları görürsün.</p>
             <div class="key-state" id="supabase-state"><span class="status-dot"></span><span>Güncelleniyor…</span></div>
-            <div class="dialog-actions"><button class="secondary-button" id="sync-supabase" type="button">Şimdi eşitle</button></div>
+            <div class="dialog-actions"><button class="secondary-button" id="sync-supabase" type="button">Şimdi eşitle</button><button class="secondary-button" id="export-signals" type="button">Sinyalleri CSV indir</button></div>
             <p class="settings-hint">Aynı sembol iki cihazda test edilirse en son yazılan sonuç geçerli olur.</p>
             <p class="settings-hint" id="signal-accuracy">Sinyal isabeti: ölçülmüş sinyal yok.</p>
           </div>
@@ -258,6 +270,17 @@
             <ul class="diagnostic-list" id="diagnostic-list"></ul>
             <p class="settings-hint" id="diagnostic-note"></p>
             <div class="dialog-actions"><button class="secondary-button" id="copy-diagnostics" type="button">Kopyala</button><button class="secondary-button" id="clear-diagnostics" type="button">Temizle</button></div>
+          </div>
+          <div class="settings-section">
+            <h3>Yöntem</h3>
+            <p class="settings-desc">Puan, aşağıdaki kurulumların geçmiş sonuçlarına göre ağırlıklandırılır. Ağırlık 1,00 nötr; 1,40 en güçlü, 0,60 en zayıf değerdir. Testler komisyon ve kayma düştükten sonra hesaplanır, geçmişin eski %70'inde öğrenilir ve yeni %30'unda ölçülür. Komşu stop/hedef ayarlarında çöken kurulum güvenilmez sayılır.</p>
+            <ul class="diagnostic-list" id="method-weights"></ul>
+            <p class="settings-hint" id="method-shared"></p>
+          </div>
+          <div class="settings-section">
+            <h3>Pencere</h3>
+            <div class="dialog-actions"><button class="secondary-button" id="open-mini" type="button">Küçük pencereyi aç</button><button class="secondary-button" id="clear-local-data" type="button">Yerel kayıtları temizle</button></div>
+            <p class="settings-hint">Yerel temizlik test profillerini, açık sinyalleri, fiyat uyarılarını ve tanılama kayıtlarını siler; sunucudaki paylaşılan veriler kalır.</p>
           </div>
           <div class="settings-section">
             <h3>Piyasa Pusula</h3>
