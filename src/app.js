@@ -1205,7 +1205,8 @@ function updateScore(indicators) {
   ui.scoreDirection.textContent = action === 'BUY' ? 'AL · yukarı yön' : action === 'SELL' ? 'SAT · aşağı yön' : 'BEKLE · karışık';
   ui.scoreFill.style.width = `${confidence}%`;
   ui.scoreFill.className = action === 'BUY' ? 'buy' : action === 'SELL' ? 'sell' : '';
-  ui.scoreExplanation.textContent = `${analysis.label} · ${intervalLabels[state.interval]} · ${horizonLabel(state.horizon)}. Puan, kazanma olasılığı değildir.`;
+  const learned = Object.keys(learnedWeights()).length;
+  ui.scoreExplanation.textContent = `${analysis.label} · ${intervalLabels[state.interval]} · ${horizonLabel(state.horizon)}.${learned ? ` ${learned} kurulumun geçmiş test ağırlığı uygulandı.` : ''} Puan, kazanma olasılığı değildir.`;
   renderConfluences(analysis.factors);
   ui.runAi.disabled = !state.aiReady || state.source === 'yahoo';
 }
@@ -1219,18 +1220,24 @@ function analyzeTechnical(indicators) {
   const bar = state.candles[i];
   const factors = [];
   let score = 0;
-  const push = (text, direction, weight = 1) => { factors.push({ text, direction }); score += direction === 'up' ? weight : direction === 'down' ? -weight : 0; };
+  const weights = learnedWeights();
+  const weightOf = (setup) => (setup && Number.isFinite(weights[setup]) ? weights[setup] : 1);
+  const push = (text, direction, weight = 1, setup = null) => {
+    const multiplier = weightOf(setup);
+    factors.push({ text, direction, weight: multiplier });
+    score += (direction === 'up' ? weight : direction === 'down' ? -weight : 0) * multiplier;
+  };
   const fast = indicators.ema9Values[i], slow = indicators.ema21Values[i];
   const rsi = indicators.rsi[i], histogram = indicators.histogram[i], vwap = indicators.vwap[i], volumeRatio = indicators.volumeRatio[i];
-  if (Number.isFinite(fast) && Number.isFinite(slow)) push(fast >= slow ? 'EMA 9, EMA 21 üzerinde' : 'EMA 9, EMA 21 altında', fast >= slow ? 'up' : 'down', 2);
-  if (Number.isFinite(vwap)) push(bar.close >= vwap ? 'Fiyat gün içi VWAP üzerinde' : 'Fiyat gün içi VWAP altında', bar.close >= vwap ? 'up' : 'down');
-  if (Number.isFinite(histogram)) push(histogram >= 0 ? 'MACD histogramı pozitif' : 'MACD histogramı negatif', histogram >= 0 ? 'up' : 'down');
+  if (Number.isFinite(fast) && Number.isFinite(slow)) push(fast >= slow ? 'EMA 9, EMA 21 üzerinde' : 'EMA 9, EMA 21 altında', fast >= slow ? 'up' : 'down', 2, 'ema');
+  if (Number.isFinite(vwap)) push(bar.close >= vwap ? 'Fiyat gün içi VWAP üzerinde' : 'Fiyat gün içi VWAP altında', bar.close >= vwap ? 'up' : 'down', 1, 'vwap');
+  if (Number.isFinite(histogram)) push(histogram >= 0 ? 'MACD histogramı pozitif' : 'MACD histogramı negatif', histogram >= 0 ? 'up' : 'down', 1, 'macd');
   if (Number.isFinite(rsi)) {
-    if (rsi < 35) push('RSI 35 altında · zayıf momentum', 'up');
-    else if (rsi > 70) push('RSI 70 üzerinde · aşırı alım riski', 'down');
-    else if (rsi > 52) push('RSI orta çizginin üzerinde', 'up');
-    else if (rsi < 48) push('RSI orta çizginin altında', 'down');
-    else push('RSI nötr bantta', 'neutral');
+    if (rsi < 35) push('RSI 35 altında · zayıf momentum', 'up', 1, 'rsi');
+    else if (rsi > 70) push('RSI 70 üzerinde · aşırı alım riski', 'down', 1, 'rsi');
+    else if (rsi > 52) push('RSI orta çizginin üzerinde', 'up', 1, 'rsi');
+    else if (rsi < 48) push('RSI orta çizginin altında', 'down', 1, 'rsi');
+    else push('RSI nötr bantta', 'neutral', 1, 'rsi');
   }
   if (Number.isFinite(volumeRatio) && volumeRatio >= 1.2) push(bar.close >= bar.open ? 'Yüksek hacim yükselişi destekliyor' : 'Yüksek hacim düşüşü destekliyor', bar.close >= bar.open ? 'up' : 'down');
   const lookback = ['scalp', 'short'].includes(state.horizon) ? 12 : 20;
@@ -1241,7 +1248,7 @@ function analyzeTechnical(indicators) {
     if (bar.close > recentHigh) push(`${lookback} mum tepesinin üzerinde kapanış`, 'up', 2);
     else if (bar.close < recentLow) push(`${lookback} mum dibinin altında kapanış`, 'down', 2);
   }
-  return { score, maxScore: 8, factors, label: 'Teknik confluence' };
+  return { score, maxScore: 2 * weightOf('ema') + weightOf('vwap') + weightOf('macd') + weightOf('rsi') + 3, factors, label: 'Teknik confluence' };
 }
 
 function analyzeIct() {
@@ -1249,7 +1256,13 @@ function analyzeIct() {
   const latest = bars.at(-1);
   const factors = [];
   let score = 0;
-  const add = (text, direction, weight = 1) => { factors.push({ text, direction }); score += direction === 'up' ? weight : direction === 'down' ? -weight : 0; };
+  const weights = learnedWeights();
+  const weightOf = (setup) => (setup && Number.isFinite(weights[setup]) ? weights[setup] : 1);
+  const add = (text, direction, weight = 1, setup = null) => {
+    const multiplier = weightOf(setup);
+    factors.push({ text, direction, weight: multiplier });
+    score += (direction === 'up' ? weight : direction === 'down' ? -weight : 0) * multiplier;
+  };
   const prior = bars.slice(-31, -1);
   if (prior.length < 20) return { score: 0, maxScore: 6, factors: [{ text: 'ICT yapısı için daha fazla canlı mum gerekiyor', direction: 'neutral' }], label: 'ICT yapı analizi' };
 
@@ -1270,19 +1283,40 @@ function analyzeIct() {
   else add('Son 20 mumda likidite süpürmesi yok', 'neutral');
 
   const twoBack = bars.at(-3);
-  if (twoBack && latest.low > twoBack.high) add('Yukarı yönlü fair value gap oluştu', 'up');
-  else if (twoBack && latest.high < twoBack.low) add('Aşağı yönlü fair value gap oluştu', 'down');
-  else add('Yeni fair value gap yok', 'neutral');
+  if (twoBack && latest.low > twoBack.high) add('Yukarı yönlü fair value gap oluştu', 'up', 1, 'fvg');
+  else if (twoBack && latest.high < twoBack.low) add('Aşağı yönlü fair value gap oluştu', 'down', 1, 'fvg');
+  else add('Yeni fair value gap yok', 'neutral', 1, 'fvg');
 
   const block = findOrderBlock(bars, bullishBos ? 'up' : bearishBos ? 'down' : null);
   if (block && latest.low <= block.high && latest.high >= block.low) {
-    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı test ediliyor`, block.direction);
+    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı test ediliyor`, block.direction, 1, 'ob');
   } else if (block) {
-    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı yakın değil`, 'neutral');
+    add(`${block.direction === 'up' ? 'Bullish' : 'Bearish'} order block alanı yakın değil`, 'neutral', 1, 'ob');
   } else {
-    add('Yeni yapı kırılımı · order block teyidi yok', 'neutral');
+    add('Yeni yapı kırılımı · order block teyidi yok', 'neutral', 1, 'ob');
   }
-  return { score, maxScore: 7, factors, label: 'ICT · BOS, likidite, FVG ve order block' };
+
+  const zone = liveSupplyDemand();
+  if (zone === 'up') add('Talep bölgesi test ediliyor · arz/talep kurulumu', 'up', 1, 'sd');
+  else if (zone === 'down') add('Arz bölgesi test ediliyor · arz/talep kurulumu', 'down', 1, 'sd');
+  else add('Arz/talep bölgesinde taze tepki yok', 'neutral', 1, 'sd');
+  return { score, maxScore: 4 + weightOf('fvg') + weightOf('ob') + weightOf('sd'), factors, label: 'ICT · BOS, likidite, FVG, order block ve arz/talep' };
+}
+
+// The backtest ranks supply/demand near the top, so the ICT card checks the
+// same setup live: an impulse candle followed by a pullback into its base.
+function liveSupplyDemand() {
+  const bars = state.candles;
+  const index = bars.length - 1;
+  if (index < 4) return null;
+  const impulse = bars[index - 1];
+  const base = bars[index - 2];
+  const range = atrSeries(bars, backtestSettings.atrPeriod)[index - 1];
+  if (!Number.isFinite(range) || Math.abs(impulse.close - impulse.open) < range * 1.5) return null;
+  const up = impulse.close > impulse.open;
+  if (up && bars[index].low <= base.high && bars[index].close > base.low) return 'up';
+  if (!up && bars[index].high >= base.low && bars[index].close < base.high) return 'down';
+  return null;
 }
 
 function findSwing(bars, field) {
@@ -1314,6 +1348,39 @@ function findOrderBlock(bars, direction) {
    fixed reward multiple. Every system pays the same costs, so the ranking is
    about the setup, not about tuning. */
 const backtestSettings = { limit: 5000, warmup: 60, atrPeriod: 14, stopAtr: 1.2, rewardRatio: 2, maxHold: 24, minTrades: 10 };
+const backtestStoreKey = 'piyasa:backtest';
+
+function loadBacktestStore() {
+  try {
+    const store = JSON.parse(localStorage.getItem(backtestStoreKey) || '{}');
+    return store && typeof store === 'object' ? store : {};
+  } catch {
+    return {};
+  }
+}
+
+/* Each completed run records how every setup traded, and the live score reads
+   those records back: a setup that earned +0,4R speaks louder than one that
+   lost ground, and runs accumulate across symbols and intervals. Without a
+   record a setup keeps its nominal weight of 1. */
+function learnedWeights() {
+  const totals = {};
+  for (const entry of Object.values(loadBacktestStore())) {
+    for (const [id, stats] of Object.entries(entry?.systems || {})) {
+      if (!stats || !Number.isFinite(stats.avgR) || stats.count < backtestSettings.minTrades) continue;
+      const bucket = totals[id] || (totals[id] = { sum: 0, count: 0 });
+      bucket.sum += stats.avgR * stats.count;
+      bucket.count += stats.count;
+    }
+  }
+  const weights = {};
+  for (const [id, bucket] of Object.entries(totals)) {
+    if (!bucket.count) continue;
+    const avgR = bucket.sum / bucket.count;
+    weights[id] = Math.round(Math.max(0.6, Math.min(1.4, 1 + avgR * 1.5)) * 100) / 100;
+  }
+  return weights;
+}
 
 function atrSeries(bars, period) {
   const result = Array(bars.length).fill(null);
@@ -1636,15 +1703,20 @@ function renderBacktest(results, bars) {
 function rememberBacktest(results, bars) {
   try {
     const best = results.find((item) => item.stats.count >= backtestSettings.minTrades && item.stats.avgR > 0);
-    const store = JSON.parse(localStorage.getItem('piyasa:backtest') || '{}');
+    const store = loadBacktestStore();
     store[`${state.symbol}|${state.interval}`] = {
       best: best ? best.name : null,
       avgR: best ? Number(best.stats.avgR.toFixed(3)) : null,
       trades: best ? best.stats.count : 0,
       candles: bars.length,
+      systems: Object.fromEntries(results.map((item) => [item.id, {
+        count: item.stats.count,
+        avgR: Number(item.stats.avgR.toFixed(3)),
+        winRate: Number(item.stats.winRate.toFixed(1)),
+      }])),
       at: Date.now(),
     };
-    localStorage.setItem('piyasa:backtest', JSON.stringify(store));
+    localStorage.setItem(backtestStoreKey, JSON.stringify(store));
     renderBacktestMemory();
   } catch {
     /* the stored profile is a convenience, not a requirement */
@@ -1654,16 +1726,10 @@ function rememberBacktest(results, bars) {
 function renderBacktestMemory() {
   const element = document.querySelector('#backtest-memory');
   if (!element || !state.symbol) return;
-  let entry = null;
-  try {
-    const store = JSON.parse(localStorage.getItem('piyasa:backtest') || '{}');
-    entry = store[`${state.symbol}|${state.interval}`] || null;
-  } catch {
-    entry = null;
-  }
+  const entry = loadBacktestStore()[`${state.symbol}|${state.interval}`] || null;
   element.textContent = entry?.best
-    ? `Kayıtlı sonuç: ${entry.best} · ${entry.trades} işlem · ${entry.avgR >= 0 ? '+' : ''}${fmt(entry.avgR, 2)}R · ${entry.candles} mum`
-    : 'Bu sembol için henüz kayıt yok.';
+    ? `Kayıtlı sonuç: ${entry.best} · ${entry.trades} işlem · ${entry.avgR >= 0 ? '+' : ''}${fmt(entry.avgR, 2)}R · ${entry.candles} mum · canlı puana ağırlık veriyor.`
+    : 'Bu sembol için henüz kayıt yok; test çalıştırınca ağırlıklar öğrenilir.';
 }
 
 function renderConfluences(factors) {
@@ -1674,6 +1740,12 @@ function renderConfluences(factors) {
     const dot = document.createElement('i'); dot.className = 'confluence-dot';
     const text = document.createElement('span'); text.textContent = factor.text;
     row.append(dot, text);
+    if (factor.direction !== 'neutral' && Number.isFinite(factor.weight) && Math.abs(factor.weight - 1) >= 0.05) {
+      const weight = document.createElement('em');
+      weight.className = 'confluence-weight';
+      weight.textContent = `×${fmt(factor.weight, 2)}`;
+      row.append(weight);
+    }
     ui.confluences.append(row);
   }
 }
