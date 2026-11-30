@@ -44,7 +44,9 @@ Satırlar veritabanında `CHECK` kısıtlarıyla korunur: sembol deseni, mum ara
 
 3. **Project Settings → API** bölümündeki proje URL'sini ve **publishable** anahtarını (`sb_publishable_…`, eski adı `anon public`) uygulamada **Ayarlar → Uygulama → Geri test deposu** alanlarına girip kaydedin. Secret/service_role anahtarını uygulamaya girmeyin.
 
-Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Anonim oturum cihaz başına ayrı olduğu için öğrenilen ağırlıklar cihazlar arasında paylaşılmaz; ortak havuz istenirse Supabase Auth üzerinden e-posta ile oturum açıp aynı kullanıcıya bağlanmak gerekir.
+Oturum belirteci cihazın yerel deposunda tutulur ve süresi dolunca yenilenir. Giriş yapılmayan cihazlar anonim kullanıcı olarak kendi havuzlarını kullanır.
+
+**Ortak hesap (e-posta kodu).** Ayarlar → Uygulama → Ortak hesap bölümünde e-posta girip **Kod gönder**'e basın, e-postadaki 6 haneli kodu **Kodu doğrula** ile onaylayın. Aynı e-posta ile giriş yapan tüm cihazlar aynı `auth.uid()` altında toplanır ve tek havuzu paylaşır. Kodu göstermek için Supabase'de **Authentication → Emails → Magic Link** şablonuna `{{ .Token }}` ekleyin; eklemezseniz e-postadaki bağlantının tamamı koda yapıştırılabilir. **Oturumu kapat** cihazı yeniden anonim oturuma döndürür. Hesaba geçerken cihazın anonim havuzu hesaba taşınmaz, yerel önbellek yeni sahibinin kayıtlarıyla yeniden kurulur.
 
 Kayıtlar uygulama açılışında, Ayarlar veya geri test paneli açıldığında, pencereye geri dönüldüğünde ve 5 dakikada bir çekilir; istekler aynı anda tek çekme ve en fazla 2 dakikada bir olacak şekilde sınırlanır, böylece pencere değiştirmek projeye istek yağdırmaz.
 

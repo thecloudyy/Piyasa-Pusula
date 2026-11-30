@@ -1821,24 +1821,28 @@ function writeSupabaseSession(session) {
 }
 
 function sessionFromAuth(payload, previous = {}) {
+  const user = payload.user || {};
   return {
     access_token: payload.access_token,
     refresh_token: payload.refresh_token || previous.refresh_token,
     expires_at: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
-    user_id: payload.user?.id || previous.user_id || null,
+    user_id: user.id || previous.user_id || null,
+    email: user.email || previous.email || null,
+    anonymous: Boolean(user.is_anonymous ?? previous.anonymous ?? true),
   };
 }
 
-async function authRequest(path, body) {
+async function authRequest(path, body, token = null) {
   const config = supabaseConfig();
   if (!config) throw new Error('Supabase adresi girilmedi.');
   // Publishable and secret keys (sb_…) are opaque strings, not JWTs, so they
   // travel on the apikey header only; a legacy eyJ… key also authorises as a
   // bearer token.
-  const auth = config.key.startsWith('eyJ') ? { Authorization: `Bearer ${config.key}` } : {};
+  const keyAuth = config.key.startsWith('eyJ') ? { Authorization: `Bearer ${config.key}` } : {};
+  const sessionAuth = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(`${config.url}/auth/v1/${path}`, {
     method: 'POST',
-    headers: { apikey: config.key, ...auth, 'Content-Type': 'application/json' },
+    headers: { apikey: config.key, ...keyAuth, ...sessionAuth, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const payload = await response.json().catch(() => ({}));
@@ -1846,9 +1850,29 @@ async function authRequest(path, body) {
   return payload;
 }
 
-/* One anonymous account per device: Supabase issues a real JWT and every row is
-   checked against auth.uid(), so the public key by itself can no longer read or
-   rewrite anything. */
+async function sendEmailOtp(email) {
+  await authRequest('otp', { email, create_user: true, gotrue_meta_security: {} });
+}
+
+function tokenHashFrom(input) {
+  const match = /[?&]token_hash=([^&\s]+)/.exec(input) || /[?&]token=([^&\s]+)/.exec(input);
+  if (!match) return null;
+  const raw = decodeURIComponent(match[1]);
+  return /^\d{6}$/.test(raw) ? null : raw;
+}
+
+/* A magic-link mail can be pasted as is, otherwise the six digit code from the
+   mail is verified directly. */
+async function verifyEmailOtp(email, code) {
+  const hash = tokenHashFrom(code);
+  if (hash) return authRequest('verify', { token_hash: hash, type: 'magiclink' });
+  return authRequest('verify', { email, token: code, type: 'email' });
+}
+
+/* Without a signed-in account a device gets its own anonymous user, and every
+   row is checked against auth.uid(), so the public key alone reaches nothing. An
+   email sign-in replaces that anonymous session and shares one pool with every
+   other device signed into the same address. */
 async function ensureSupabaseSession(force = false) {
   const current = readSupabaseSession();
   if (!force && current && current.expires_at - 60_000 > Date.now()) return current;
@@ -1859,7 +1883,11 @@ async function ensureSupabaseSession(force = false) {
       writeSupabaseSession(session);
       return session;
     } catch {
+      const account = current && !current.anonymous;
       writeSupabaseSession(null);
+      // Never slide an expired account session into a new anonymous one: that
+      // would look signed in while writing to a different pool.
+      if (account) throw new Error('Hesap oturumu sona erdi; yeniden kod isteyin.');
     }
   }
   const created = await authRequest('signup', { data: {}, gotrue_meta_security: {} });
@@ -1876,6 +1904,15 @@ function supabaseMessage(error) {
   }
   if (/relation .* does not exist|Could not find the table/i.test(text)) {
     return 'Tablo yok: supabase/schema.sql (veya migrate-auth.sql) çalıştırılmalı.';
+  }
+  if (/over_email_send_rate_limit|rate limit/i.test(text)) {
+    return 'Çok sık kod istendi; birkaç dakika sonra tekrar deneyin.';
+  }
+  if (/otp_expired|token has expired|expired/i.test(text)) {
+    return 'Kodun süresi dolmuş; yeni kod isteyin.';
+  }
+  if (/Email not confirmed|Signups not allowed/i.test(text)) {
+    return `E-posta doğrulanamadı: ${text}`;
   }
   if (/\(401\)|JWT|invalid claim/i.test(text)) {
     return `Oturum doğrulanamadı: ${text}`;
@@ -1902,6 +1939,97 @@ async function supabaseRequest(path, options = {}) {
     throw new Error(`Supabase ${response.status}${detail ? ` · ${detail.slice(0, 140)}` : ''}`);
   }
   return response;
+}
+
+function setAccountState(text, tone = '') {
+  const element = document.querySelector('#supabase-account');
+  if (!element) return;
+  element.className = `key-state ${tone}`.trim();
+  const label = element.lastElementChild;
+  if (label) label.textContent = text;
+}
+
+function renderSupabaseAccount() {
+  const session = readSupabaseSession();
+  if (!supabaseConfig()) {
+    setAccountState('Supabase bağlı değil.');
+  } else if (!session) {
+    setAccountState('Oturum yok; ilk eşitlemede cihaz oturumu açılır.');
+  } else if (session.anonymous) {
+    setAccountState(`Cihaz oturumu (anonim) · ${String(session.user_id || '').slice(0, 8)}…`, 'ready');
+  } else {
+    setAccountState(`Ortak hesap · ${session.email || String(session.user_id || '').slice(0, 8)}`, 'ready');
+  }
+}
+
+async function adoptSupabaseSession(session, message) {
+  writeSupabaseSession(session);
+  // A device pool and an account pool are different owners, so the local copy is
+  // rebuilt from the new owner instead of mixing two sets of rows.
+  localStorage.removeItem(backtestStoreKey);
+  renderBacktestMemory();
+  renderSupabaseAccount();
+  setSupabaseState('Kayıtlar yeni oturumla eşitleniyor…');
+  await refreshRemoteBacktest(true);
+  if (message) setSupabaseState(message, 'ready');
+  renderSupabaseAccount();
+}
+
+async function sendOtpCode() {
+  const emailInput = document.querySelector('#supabase-email');
+  const email = String(emailInput?.value || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    setAccountState('Geçerli bir e-posta adresi gir.', 'error');
+    return;
+  }
+  if (!supabaseConfig()) {
+    setAccountState('Önce proje URL’si ve publishable anahtarı kaydedilmeli.', 'error');
+    return;
+  }
+  setAccountState('Kod isteniyor…');
+  try {
+    await sendEmailOtp(email);
+    setAccountState(`Kod gönderildi · ${email}. E-postadaki kodu gir.`, 'ready');
+  } catch (error) {
+    setAccountState(supabaseMessage(error), 'error');
+  }
+}
+
+async function verifyOtpCode() {
+  const emailInput = document.querySelector('#supabase-email');
+  const codeInput = document.querySelector('#supabase-otp');
+  const email = String(emailInput?.value || '').trim();
+  const code = String(codeInput?.value || '').trim();
+  if (!code) {
+    setAccountState('E-postadaki kodu gir.', 'error');
+    return;
+  }
+  if (!tokenHashFrom(code) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    setAccountState('Geçerli bir e-posta adresi gir.', 'error');
+    return;
+  }
+  setAccountState('Kod doğrulanıyor…');
+  try {
+    const payload = await verifyEmailOtp(email, code);
+    if (!payload?.access_token) throw new Error('Kod doğrulanamadı.');
+    if (codeInput) codeInput.value = '';
+    await adoptSupabaseSession(sessionFromAuth(payload), `Ortak hesaba bağlandı · ${payload.user?.email || email}.`);
+  } catch (error) {
+    setAccountState(supabaseMessage(error), 'error');
+  }
+}
+
+async function signOutSupabase() {
+  const session = readSupabaseSession();
+  setAccountState('Oturum kapatılıyor…');
+  if (session && !session.anonymous) {
+    try {
+      await authRequest('logout', {}, session.access_token);
+    } catch {
+      /* the local sign-out still goes through */
+    }
+  }
+  await adoptSupabaseSession(null, 'Cihaz oturumuna dönüldü.');
 }
 
 function setSupabaseState(text, tone = '') {
@@ -2286,6 +2414,10 @@ function openSettings() {
   if (supabaseUrl) supabaseUrl.value = supabase?.url || '';
   if (supabaseKey) supabaseKey.value = supabase?.key || '';
   if (!supabase) setSupabaseState('Bağlı değil; kayıtlar yalnız bu bilgisayarda.');
+  const accountEmail = readSupabaseSession()?.email;
+  const emailInput = document.querySelector('#supabase-email');
+  if (emailInput) emailInput.value = accountEmail || '';
+  renderSupabaseAccount();
 }
 
 async function saveAiKey() {
@@ -2624,9 +2756,15 @@ function parseCustomSymbol(query) {
     }
   });
 
-  // Settings: Supabase backtest store
+  // Settings: Supabase backtest store and shared account
   const saveSupabase = document.querySelector('#save-supabase');
   if (saveSupabase) saveSupabase.addEventListener('click', saveSupabaseSettings);
+  const sendOtp = document.querySelector('#send-otp');
+  if (sendOtp) sendOtp.addEventListener('click', () => void sendOtpCode());
+  const verifyOtp = document.querySelector('#verify-otp');
+  if (verifyOtp) verifyOtp.addEventListener('click', () => void verifyOtpCode());
+  const signOut = document.querySelector('#signout-supabase');
+  if (signOut) signOut.addEventListener('click', () => void signOutSupabase());
 
   // Settings: Add custom symbol
   const addCustomSymbol = document.querySelector('#add-custom-symbol');

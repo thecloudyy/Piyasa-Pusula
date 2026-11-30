@@ -241,6 +241,21 @@
             <div class="dialog-actions"><button class="primary-button" id="save-supabase" type="button">Kaydet ve eşitle</button></div>
           </div>
           <div class="settings-section">
+            <h3>Ortak hesap (e-posta kodu)</h3>
+            <p class="settings-desc">Giriş yapmazsan cihaz kendi anonim oturumunu kullanır. Aynı e-posta ile giriş yapan cihazlar tek havuzu paylaşır; her iki durumda da satırlar auth.uid() ile korunur. Hesaba geçerken bu cihazın anonim havuzu hesaba taşınmaz.</p>
+            <div class="form-row">
+              <label class="key-label" for="supabase-email">E-posta</label>
+              <input id="supabase-email" type="email" placeholder="ornek@eposta.com" autocomplete="off"/>
+            </div>
+            <div class="dialog-actions"><button class="secondary-button" id="send-otp" type="button">Kod gönder</button><button class="secondary-button" id="signout-supabase" type="button">Oturumu kapat</button></div>
+            <div class="form-row">
+              <label class="key-label" for="supabase-otp">E-postadaki kod</label>
+              <input id="supabase-otp" type="text" inputmode="numeric" placeholder="123456" autocomplete="one-time-code"/>
+            </div>
+            <div class="dialog-actions"><button class="primary-button" id="verify-otp" type="button">Kodu doğrula</button></div>
+            <div class="key-state" id="supabase-account"><span class="status-dot"></span><span>Oturum yok; ilk eşitlemede cihaz oturumu açılır.</span></div>
+          </div>
+          <div class="settings-section">
             <h3>Bölge</h3>
             <p class="settings-desc">Saatler Türkiye saatiyle (UTC+3) gösterilir.</p>
           </div>
