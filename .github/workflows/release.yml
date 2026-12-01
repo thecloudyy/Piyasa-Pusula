@@ -24,6 +24,9 @@ jobs:
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Check version consistency
+        run: npm run version:check
+
       - name: Install frontend dependencies
         run: npm ci
 
