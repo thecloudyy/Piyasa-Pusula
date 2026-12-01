@@ -2,7 +2,8 @@
 /*
  * The version lives in src-tauri/tauri.conf.json and nowhere else.
  * Run `npm run version:sync` after changing it; this script copies it to the
- * files the npm and Rust toolchains read, plus the label in Ayarlar.
+ * files the npm and Rust toolchains read. The window reads the number from the
+ * Tauri API (see versionLabel in src/shared.js), so there is no HTML copy.
  * `npm run version:check` (used by the release workflow) verifies instead and
  * exits non-zero when any of them drifted.
  */
@@ -76,17 +77,6 @@ if (!cargoMatch) {
 }
 if (compare('src-tauri/Cargo.toml', cargoMatch[1]) && !checkOnly) {
   writeFileSync(cargoPath, cargo.replace(/(\[package\][\s\S]*?\nversion = ")([^"]*)(")/, `$1${version}$3`));
-}
-
-const htmlPath = join(root, 'src', 'index.html');
-const html = readFileSync(htmlPath, 'utf8');
-const htmlMatch = html.match(/Sürüm ([^·<]+) · Masaüstü piyasa terminali/);
-if (!htmlMatch) {
-  console.error('src/index.html içinde sürüm etiketi bulunamadı.');
-  process.exit(1);
-}
-if (compare('src/index.html', htmlMatch[1].trim()) && !checkOnly) {
-  writeFileSync(htmlPath, html.replace(/Sürüm [0-9][^·<]* · Masaüstü piyasa terminali/, `Sürüm ${version} · Masaüstü piyasa terminali`));
 }
 
 if (checkOnly) {

@@ -14,6 +14,7 @@ import {
   sensitivitySpread,
   tradeCostR,
   trendTemplate,
+  versionLabel,
   scoreWaitingNotes,
   sessionFromLink,
   splitWalkForward,
@@ -153,6 +154,13 @@ test('the trend template passes on a steady advance and fails a decline', () => 
   const down = trendTemplate(fall);
   assert.ok(down.passes <= 1);
   assert.equal(trendTemplate(rise.slice(0, 40)), null);
+});
+
+test('the settings label takes its number from the shell', () => {
+  assert.equal(versionLabel('1.1.0'), 'Sürüm 1.1.0 · Masaüstü piyasa terminali');
+  assert.equal(versionLabel('  2.0.0-beta.1 '), 'Sürüm 2.0.0-beta.1 · Masaüstü piyasa terminali');
+  assert.equal(versionLabel(''), 'Masaüstü piyasa terminali');
+  assert.equal(versionLabel(undefined), 'Masaüstü piyasa terminali');
 });
 
 test('the trading calendar names real days', () => {

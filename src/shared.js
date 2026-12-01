@@ -203,6 +203,13 @@ export function sensitivitySpread(values) {
 /* Minervini's eight-condition trend template, computed from daily bars. The
    relative-strength condition needs an index comparison the app does not fetch,
    so it is returned as unknown instead of being guessed. */
+/* The window label under Ayarlar: the number is handed in by the shell, so the
+   markup never carries a copy that can fall behind the build. */
+export function versionLabel(version) {
+  const value = typeof version === 'string' ? version.trim() : '';
+  return value ? `Sürüm ${value} · Masaüstü piyasa terminali` : 'Masaüstü piyasa terminali';
+}
+
 export function trendTemplate(bars) {
   if (!Array.isArray(bars) || bars.length < 60) return null;
   const closes = bars.map((bar) => Number(bar.close)).filter(Number.isFinite);

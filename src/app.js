@@ -19,6 +19,7 @@ import {
   tradeCostR,
   trendTemplate,
   trustedLinkKind,
+  versionLabel,
   weightFromStats,
 } from './shared.js';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -3844,8 +3845,23 @@ function populateModels(models = FALLBACK_AI_MODELS, defaultModel) {
   ui.model.value = models.includes(previous) ? previous : preferred || '';
 }
 
+/* The shell owns the version; the label is empty until the shell answers, so a
+   browser preview (no Tauri) simply shows the description. */
+async function renderAppVersion() {
+  const label = document.querySelector('#app-version');
+  if (!label) return;
+  let version = '';
+  try {
+    version = (await window.__TAURI__?.app?.getVersion?.()) || '';
+  } catch {
+    version = '';
+  }
+  label.textContent = versionLabel(version);
+}
+
 async function init() {
   installDiagnostics();
+  void renderAppVersion();
   // The mini window loads the same app with a flag and hides everything but
   // the price and the score.
   if (new URLSearchParams(window.location.search).get('mini') === '1') {
