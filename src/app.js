@@ -2666,7 +2666,7 @@ async function sendSignal(bar, action, analysis, confidence) {
     const text = describeReason(error);
     if (/PGRST205|Could not find the table|does not exist/i.test(text)) {
       signalJournalMissing = true;
-      recordDiagnostic('uyarı', 'Sinyal günlüğü tablosu yok; supabase/signal-log.sql çalıştırılmalı.');
+      recordDiagnostic('uyarı', 'Sinyal günlüğü tablosu yok; supabase/reset.sql çalıştırılmalı.');
       return;
     }
     recordDiagnostic('hata', `Sinyal kaydedilemedi: ${text}`);
