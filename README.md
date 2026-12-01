@@ -92,7 +92,7 @@ Bağlantı yoksa uygulama yerel kayıtla çalışmaya devam eder; sonraki açıl
 
 İlk release öncesinde GitHub deposunun **Settings → Secrets and variables → Actions** bölümüne `TAURI_SIGNING_PRIVATE_KEY` adlı Actions secret ekleyin. Yerel imza anahtarı `C:\Users\user\.tauri\piyasa-pusula.key` konumunda oluşturulur; dosyayı repoya eklemeyin veya paylaşmayın. Anahtar içeriğini secret alanına girin. Anahtarı kaybederseniz mevcut kurulumlara güncelleme imzalayamazsınız. Sonra kaynak koduyla birlikte yeni sürüm etiketini (`v1.1.0` gibi) gönderin; workflow Release, imzalı yükleyiciler ve `latest.json` dosyasını oluşturur. İmza public key'i uygulama yapılandırmasında yer alır. Kurulu uygulama açılıştan 5 saniye sonra `https://github.com/thecloudyy/Piyasa-Pusula/releases/latest/download/latest.json` adresini sessizce denetler; yeni sürüm varsa Güncelle düğmesi etkinleşir.
 
-Sürüm numarası dört yerde birlikte artırılmalıdır: `package.json`, `package-lock.json` (kök ve `packages[""]`), `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (`Cargo.lock` derlemede kendiliğinden güncellenir). `latest.json` içindeki sürüm `tauri.conf.json` değerinden geldiği için bu dosya atlanırsa güncelleme görünmez. Güncel sürüm: **1.1.0**.
+Sürüm tek yerde tutulur: `src-tauri/tauri.conf.json`. Numara değiştikten sonra `npm run version:sync` çalıştırın; script aynı değeri `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` ve Ayarlar'daki sürüm etiketine (`src/index.html`) yazar, hangi dosyanın değiştiğini listeler. `Cargo.lock` derlemede kendiliğinden güncellenir.
 
 ## Geliştirme ve derleme
 
