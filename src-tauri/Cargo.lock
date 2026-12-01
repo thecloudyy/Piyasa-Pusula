@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "piyasa-pusula"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "keyring",
  "reqwest 0.12.28",
